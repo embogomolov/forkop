@@ -103,6 +103,16 @@ t.test("a latency difference of 0 reaches the core as the smallest it honours", 
     t.eq(q.outbound(config, "proxy/Fast").tolerance, 1);
 });
 
+t.test("URLTest preserves multiple check URLs", () => {
+    let urls = [ "https://chatgpt.com", "https://www.youtube.com/", "https://telegram.org" ];
+    let config = build({
+        section: [ { ".name": "proxy", enabled: "1", action: "connection" } ],
+        connection_link: fixture.links("proxy", LINKS),
+        urltest: [ { ".name": "fast", section: "proxy", name: "Fastest", testing_url: urls } ]
+    });
+    t.eq(q.outbound(config, "proxy/Fastest").url, urls);
+});
+
 function fallback_fixture() {
     return {
         settings: { dns_server: [ "77.88.8.8" ], bootstrap_dns_server: [ "77.88.8.8" ] },
