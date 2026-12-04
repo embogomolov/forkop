@@ -105,6 +105,9 @@ t.test("an option LuCI dropped at its form default generates what the default ge
         for (let name, value in contract.defaults_dropped_on_save[kind])
             if (kind != "urltest" || name != "idle_timeout")
                 t.eq(generated(shape({ [name]: value })), generated(shape({})), kind + "." + name);
+    for (let name, value in contract.defaults_dropped_on_save.urltest)
+        if (index(name, "bandwidth_") == 0)
+            t.eq(generated(shapes.urltest({ bandwidth_enabled: "1", [name]: value })), generated(shapes.urltest({ bandwidth_enabled: "1" })), "urltest." + name + " (bandwidth_enabled)");
     t.eq(contract.defaults_dropped_on_save.urltest.idle_timeout, constants.URLTEST_DEFAULT_IDLE_TIMEOUT, "left to sing-box, which applies the same");
 
     let server = contract.defaults_dropped_on_save.server;

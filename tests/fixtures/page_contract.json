@@ -11,6 +11,15 @@
       "update_interval": "1d"
     },
     "urltest": {
+      "bandwidth_confirmations": "2",
+      "bandwidth_interval": "6h",
+      "bandwidth_minimum_mbps": "50",
+      "bandwidth_sample_mib": "32",
+      "bandwidth_selected_interval": "10m",
+      "bandwidth_speed_tolerance": "20",
+      "bandwidth_strategy": "qualify",
+      "bandwidth_timeout": "10s",
+      "bandwidth_url": "https://proof.ovh.net/files/100Mb.dat",
       "check_interval": "3m",
       "expected_status": "*",
       "idle_timeout": "30m",
