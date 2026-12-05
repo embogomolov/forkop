@@ -45,6 +45,7 @@ import {
 import type { CoreUsageReading } from './coreUsage';
 import { resolveOutboundProxyLink } from './resolveOutboundProxyLink';
 import { showTailscaleDetailsModal } from '../servers/tailscale';
+import { urlTestInterruptModeOptions } from '../sections/urltest';
 import { E } from '../../../helpers/element';
 
 const SECTIONS_REFRESH_INTERVAL_MS = 10000;
@@ -1050,6 +1051,14 @@ function renderUrlTestSelectedValue(info: Forkop.UrlTestInfo) {
   );
 }
 
+function renderUrlTestInterruptValue(
+  mode: Forkop.UrlTestInterruptMode | undefined,
+) {
+  const modes = urlTestInterruptModeOptions();
+  const entry = modes.find((item) => item.value === mode) || modes[0];
+  return E('span', { title: entry.description }, entry.label);
+}
+
 function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
   if (!info) {
     return [E('div', {}, _('URLTest details are unavailable'))];
@@ -1074,27 +1083,39 @@ function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
     { label: _('Idle timeout'), value: info.idleTimeout },
     {
       label: _('Interrupt connections'),
-      value: info.interruptExistConnections,
+      children: [renderUrlTestInterruptValue(info.interruptExistConnections)],
     },
   ];
 
+  const bandwidthSummary: HTMLElement[] = [];
+  if (info.bandwidth) {
+    if (info.bandwidth.strategy === 'throughput') {
+      if (info.bandwidth.minimum_mbps > 0) {
+        bandwidthSummary.push(
+          E(
+            'p',
+            {},
+            `${_('Minimum download speed (Mbps)')}: ${info.bandwidth.minimum_mbps}.`,
+          ),
+        );
+      }
+      bandwidthSummary.push(
+        E('p', {}, _('Rank by speed, use latency for similar speeds')),
+      );
+    } else {
+      bandwidthSummary.push(
+        E(
+          'p',
+          {},
+          `${_('Minimum download speed (Mbps)')}: ${info.bandwidth.minimum_mbps}. ${_('If no servers qualify, latency selection remains available.')}`,
+        ),
+        E('p', {}, _('Qualify by speed, choose by latency')),
+      );
+    }
+  }
+
   return [
-    ...(info.bandwidth
-      ? [
-          E(
-            'p',
-            {},
-            `${_('Minimum download speed (Mbps)')}: ${info.bandwidth.minimum_mbps}. ${_('If no servers qualify, latency selection remains available.')}`,
-          ),
-          E(
-            'p',
-            {},
-            info.bandwidth.strategy === 'throughput'
-              ? _('Rank by speed, use latency for similar speeds')
-              : _('Qualify by speed, choose by latency'),
-          ),
-        ]
-      : []),
+    ...bandwidthSummary,
     E(
       'dl',
       { class: 'fkp_dashboard-page__urltest-details__params' },
@@ -1213,7 +1234,7 @@ function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
                                   : '',
                               },
                               member.bandwidth
-                                ? `${member.bandwidth.bytes ? `${member.bandwidth.mbps.toFixed(1)} ${_('Mbps')}` : _('N/A')} · ${member.bandwidth.admitted ? _('Qualified') : _('Not qualified')}${member.bandwidth.error ? ` · ${_('Test failed')}` : ''}`
+                                ? `${member.bandwidth.bytes ? `${member.bandwidth.mbps.toFixed(1)} ${_('Mbps')}` : _('N/A')}${info.bandwidth.minimum_mbps > 0 ? ` · ${member.bandwidth.admitted ? _('Qualified') : _('Not qualified')}` : ''}${member.bandwidth.error ? ` · ${_('Test failed')}` : ''}`
                                 : _('Not tested'),
                             ),
                           ]

@@ -28,8 +28,60 @@ import {
   nextSectionChildName,
   validateSectionChildListName,
 } from './outboundNames';
-import { optionMapValue } from './subscriptions/model';
+import { currentOptionValue, optionMapValue } from './subscriptions/model';
 import { validateRequiredSingBoxDuration } from '../../../validators/validateSingBoxDuration';
+import type { Forkop } from '../../types';
+
+export function urlTestInterruptModeOptions(): Array<{
+  value: Forkop.UrlTestInterruptMode;
+  label: string;
+  description: string;
+}> {
+  return [
+    {
+      value: 'off',
+      label: _('Never'),
+      description: _('Never: keep all active connections.'),
+    },
+    {
+      value: 'dead',
+      label: _('On failed server'),
+      description: _(
+        'On failed server: drop TCP, QUIC, and UDP connections on servers that failed health checks.',
+      ),
+    },
+    {
+      value: 'degraded',
+      label: _('On failed and slow servers (TCP/QUIC)'),
+      description: _(
+        'On failed and slow servers (TCP/QUIC): drop all connections on failed servers, plus TCP and QUIC on slow servers while keeping non-QUIC UDP calls alive.',
+      ),
+    },
+    {
+      value: 'all',
+      label: _('On any switch'),
+      description: _(
+        'On any switch: drop every active group connection on any server change.',
+      ),
+    },
+  ];
+}
+
+export function normalizeUrlTestInterruptMode(
+  value: unknown,
+): Forkop.UrlTestInterruptMode {
+  if (value === true) {
+    return 'all';
+  }
+  const normalized = `${value ?? ''}`.trim();
+  if (normalized === 'dead' || normalized === 'degraded') {
+    return normalized;
+  }
+  if (normalized === '1' || normalized === 'true' || normalized === 'all') {
+    return 'all';
+  }
+  return 'off';
+}
 
 function validateUrlTestTolerance(value: unknown) {
   const normalized = `${value ?? ''}`.trim();
@@ -77,16 +129,16 @@ export function urlTestChildDefaults() {
     testing_url: 'https://www.gstatic.com/generate_204',
     expected_status: '*',
     idle_timeout: '30m',
-    interrupt_exist_connections: '0',
+    interrupt_exist_connections: 'off',
     server_filter_mode: 'all',
     bandwidth_enabled: '0',
     bandwidth_url: 'https://proof.ovh.net/files/100Mb.dat',
     bandwidth_interval: '6h',
     bandwidth_timeout: '10s',
     bandwidth_sample_mib: '32',
-    bandwidth_minimum_mbps: '50',
+    bandwidth_minimum_mbps: '0',
     bandwidth_confirmations: '2',
-    bandwidth_strategy: 'qualify',
+    bandwidth_strategy: 'throughput',
     bandwidth_speed_tolerance: '20',
     bandwidth_adaptive: '0',
     bandwidth_selected_interval: '10m',
@@ -153,7 +205,50 @@ function addUrlTestItemOptions(
     return validateUrlTestTolerance(value);
   };
 
-  addGroupHealthCheckTailOptions(itemSection, '30m', 'check_interval');
+  addGroupHealthCheckTailOptions(itemSection, '30m', 'check_interval', false);
+
+  const interruptOption = itemSection.option(
+    form.ListValue,
+    'interrupt_exist_connections',
+    _('Interrupt connections'),
+    _(
+      'Controls which active connections are dropped when the group changes server.',
+    ),
+  );
+  const interruptModes = urlTestInterruptModeOptions();
+  interruptModes.forEach(({ value, label }) =>
+    interruptOption.value(value, label),
+  );
+  interruptOption.default = 'off';
+  interruptOption.rmempty = false;
+  interruptOption.load = function (itemId: string) {
+    return normalizeUrlTestInterruptMode(
+      optionMapValue(this, itemId, 'interrupt_exist_connections'),
+    );
+  };
+  const interruptTooltip = interruptModes
+    .map(({ description }) => description)
+    .join('\n');
+  const renderInterruptWidget = interruptOption.renderWidget;
+  if (typeof renderInterruptWidget === 'function') {
+    interruptOption.renderWidget = function (
+      this: CBIOption,
+      sectionId: string,
+      optionIndex: string,
+      cfgvalue: unknown,
+    ) {
+      const node = renderInterruptWidget.call(
+        this,
+        sectionId,
+        optionIndex,
+        cfgvalue,
+      );
+      if (node && typeof (node as Element).setAttribute === 'function') {
+        (node as Element).setAttribute('title', interruptTooltip);
+      }
+      return node;
+    };
+  }
 
   o = itemSection.option(
     form.Flag,
@@ -166,16 +261,19 @@ function addUrlTestItemOptions(
   o.default = '0';
   o.rmempty = false;
 
-  o = itemSection.option(
+  const strategyOption = itemSection.option(
     form.ListValue,
     'bandwidth_strategy',
     _('Speed selection policy'),
   );
-  o.value('qualify', _('Qualify by speed, choose by latency'));
-  o.value('throughput', _('Rank by speed, use latency for similar speeds'));
-  o.default = 'qualify';
-  o.retain = true;
-  o.depends('bandwidth_enabled', '1');
+  strategyOption.value('qualify', _('Qualify by speed, choose by latency'));
+  strategyOption.value(
+    'throughput',
+    _('Rank by speed, use latency for similar speeds'),
+  );
+  strategyOption.default = 'throughput';
+  strategyOption.retain = true;
+  strategyOption.depends('bandwidth_enabled', '1');
 
   o = itemSection.option(
     form.Flag,
@@ -217,12 +315,6 @@ function addUrlTestItemOptions(
     ['bandwidth_speed_tolerance', _('Similar-speed tolerance (%)'), '20', 100],
     ['bandwidth_sample_mib', _('Download limit per server (MiB)'), '32', 512],
     [
-      'bandwidth_minimum_mbps',
-      _('Minimum download speed (Mbps)'),
-      '50',
-      100000,
-    ],
-    [
       'bandwidth_confirmations',
       _('Consecutive results before admission or removal'),
       '2',
@@ -241,6 +333,34 @@ function addUrlTestItemOptions(
         : message.wholeNumber(1, maximum);
     };
   }
+
+  const minimumMbpsOption = itemSection.option(
+    form.Value,
+    'bandwidth_minimum_mbps',
+    _('Minimum download speed (Mbps)'),
+    _(
+      '0 disables the minimum speed floor in speed-ranking mode. Requires at least 1 in qualify mode.',
+    ),
+  );
+  minimumMbpsOption.default = '0';
+  minimumMbpsOption.retain = true;
+  minimumMbpsOption.depends('bandwidth_enabled', '1');
+  minimumMbpsOption.validate = function (itemId: string, value: unknown) {
+    const minimum =
+      currentOptionValue(this, itemId, 'bandwidth_strategy') === 'qualify'
+        ? 1
+        : 0;
+    return /^[0-9]+$/.test(`${value}`) &&
+      Number(value) >= minimum &&
+      Number(value) <= 100000
+      ? true
+      : message.wholeNumber(minimum, 100000);
+  };
+  strategyOption.onchange = (_ev: Event, itemId: string) =>
+    window.setTimeout(
+      () => minimumMbpsOption.triggerValidation(itemId || 'settings'),
+      0,
+    );
 
   addServerFilterOptions(itemSection, parentSectionForItem, {
     groupContext: true,
@@ -266,12 +386,25 @@ export function showUrlTestSettingsModal(
   const defaultName = context.adding
     ? nextSectionChildName(_section_id, 'URLTest')
     : '';
+  const existingItemId = `${itemValue || ''}`.trim();
+  const legacyQualifyFloor =
+    isExistingChildItem(_section_id, existingItemId, 'urltest') &&
+    uci.get(FORKOP_UCI_PACKAGE, existingItemId, 'bandwidth_strategy') ===
+      'qualify' &&
+    uci.get(FORKOP_UCI_PACKAGE, existingItemId, 'bandwidth_minimum_mbps') ==
+      null;
   return showChildItemSettingsModal(_section_id, itemValue, option, {
     typeName: 'urltest',
     valueOption: 'name',
     keys: urlTestSettingsKeys(),
     itemNode,
-    defaults: () => defaultUrlTestSettings(defaultName),
+    defaults: () => {
+      const defaults = defaultUrlTestSettings(defaultName);
+      if (legacyQualifyFloor) {
+        defaults.bandwidth_minimum_mbps = '50';
+      }
+      return defaults;
+    },
     addOptions: addUrlTestItemOptions,
     validateName: (value: unknown) =>
       validateSectionChildListName(
@@ -296,6 +429,13 @@ export function showUrlTestSettingsModal(
       const displayName = `${settings.name || inputValue || ''}`.trim();
 
       if (existing) {
+        if (
+          legacyQualifyFloor &&
+          settings.bandwidth_strategy !== 'qualify' &&
+          `${settings.bandwidth_minimum_mbps ?? ''}` === '50'
+        ) {
+          uci.set(FORKOP_UCI_PACKAGE, itemId, 'bandwidth_minimum_mbps', '50');
+        }
         updateDynamicListItemLabel(itemNode, displayName);
         return;
       }

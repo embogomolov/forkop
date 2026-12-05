@@ -166,6 +166,8 @@ export namespace Forkop {
     bandwidth?: ClashAPI.BandwidthResult;
   }
 
+  export type UrlTestInterruptMode = 'off' | 'dead' | 'degraded' | 'all';
+
   export interface UrlTestInfo {
     code: string;
     displayName: string;
@@ -176,7 +178,7 @@ export namespace Forkop {
     interval?: string;
     tolerance?: string | number;
     idleTimeout?: string;
-    interruptExistConnections?: boolean;
+    interruptExistConnections?: UrlTestInterruptMode;
     outbounds: UrlTestMember[];
     bandwidth?: ClashAPI.BandwidthStatus;
   }
@@ -311,7 +313,7 @@ export namespace Forkop {
     tolerance?: string;
     testing_url?: string | string[];
     idle_timeout?: string;
-    interrupt_exist_connections?: '0' | '1';
+    interrupt_exist_connections?: '0' | '1' | UrlTestInterruptMode;
     server_filter_mode?: 'all' | 'exclude' | 'include' | 'direct';
     include_outbounds?: string[];
     include_regex?: string | string[];

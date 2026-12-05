@@ -56,6 +56,7 @@ export function addGroupHealthCheckTailOptions(
   itemSection: CBISection,
   idleTimeoutDefault: string,
   intervalOption: string,
+  includeInterruptFlag = true,
 ) {
   let o = itemSection.option(
     form.Value,
@@ -77,12 +78,14 @@ export function addGroupHealthCheckTailOptions(
       : true;
   };
 
-  o = itemSection.option(
-    form.Flag,
-    'interrupt_exist_connections',
-    _('Interrupt connections'),
-    _('Drop every active connection when the selected server changes'),
-  );
-  o.default = '0';
-  o.rmempty = false;
+  if (includeInterruptFlag) {
+    o = itemSection.option(
+      form.Flag,
+      'interrupt_exist_connections',
+      _('Interrupt connections'),
+      _('Drop every active connection when the selected server changes'),
+    );
+    o.default = '0';
+    o.rmempty = false;
+  }
 }

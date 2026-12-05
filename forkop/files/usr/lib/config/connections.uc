@@ -599,9 +599,11 @@ function urltest_bandwidth_options(section, value) {
     let child = urltest_child(section, value);
     if (!bool_option(child, "bandwidth_enabled", false))
         return null;
+    let strategy = option(child, "bandwidth_strategy", "throughput");
+    let default_min = strategy == "qualify" ? "50" : "0";
     return {
         enabled: true,
-        strategy: option(child, "bandwidth_strategy", "qualify"),
+        strategy,
         speed_tolerance: int(option(child, "bandwidth_speed_tolerance", "20"), 10),
         adaptive: bool_option(child, "bandwidth_adaptive", false),
         selected_interval: option(child, "bandwidth_selected_interval", "10m"),
@@ -609,7 +611,7 @@ function urltest_bandwidth_options(section, value) {
         interval: option(child, "bandwidth_interval", "6h"),
         timeout: option(child, "bandwidth_timeout", "10s"),
         max_bytes: int(option(child, "bandwidth_sample_mib", "32"), 10) * 1048576,
-        minimum_mbps: int(option(child, "bandwidth_minimum_mbps", "50"), 10),
+        minimum_mbps: int(option(child, "bandwidth_minimum_mbps", default_min), 10),
         confirmations: int(option(child, "bandwidth_confirmations", "2"), 10)
     };
 }
@@ -623,7 +625,12 @@ function urltest_idle_timeout(section, value) {
 }
 
 function urltest_interrupt_exist_connections(section, value) {
-    return bool_option(urltest_child(section, value), "interrupt_exist_connections", false);
+    let mode = trim(option(urltest_child(section, value), "interrupt_exist_connections", "off"));
+    if (mode == "dead" || mode == "degraded")
+        return mode;
+    if (mode == "1" || mode == "true" || mode == "all")
+        return true;
+    return false;
 }
 
 function urltest_filter_mode(section, value) {

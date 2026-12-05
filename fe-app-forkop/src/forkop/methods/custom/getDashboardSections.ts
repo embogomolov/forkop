@@ -7,6 +7,7 @@ import {
 } from './clashApi';
 import { isCopyableProxyLink } from '../../../helpers/isCopyableProxyLink';
 import { DEFAULT_LATENCY_TEST_URL } from '../../../constants';
+import { normalizeUrlTestInterruptMode } from '../../tabs/sections/urltest';
 
 interface IGetDashboardSectionsResponse {
   success: boolean;
@@ -38,7 +39,7 @@ type UrlTestConfig = {
   checkInterval?: string;
   tolerance?: number;
   idleTimeout?: string;
-  interruptExistConnections?: boolean;
+  interruptExistConnections?: Forkop.UrlTestInterruptMode;
 };
 
 type FallbackConfig = {
@@ -534,10 +535,9 @@ function getUrlTestConfigs(section: Forkop.ConfigSection): UrlTestConfig[] {
         'idle_timeout',
         URLTEST_DEFAULTS.idle_timeout,
       ),
-      interruptExistConnections: itemSettingBoolean(
-        settings,
-        'interrupt_exist_connections',
-        URLTEST_DEFAULTS.interrupt_exist_connections,
+      interruptExistConnections: normalizeUrlTestInterruptMode(
+        settings.interrupt_exist_connections ??
+          URLTEST_DEFAULTS.interrupt_exist_connections,
       ),
     };
   });

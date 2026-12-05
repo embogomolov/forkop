@@ -522,6 +522,44 @@ describe('the group details dialogs', () => {
     expect(buttons[0].attrs.title).toContain('every server in this group');
   });
 
+  it('shows interrupt mode hover help and omits floor badges in floorless throughput mode', async () => {
+    const data = urlTestSection(20);
+    const info = data.outbounds[0].urlTestInfo!;
+    info.interruptExistConnections = 'degraded';
+    info.bandwidth = {
+      running: false,
+      minimum_mbps: 0,
+      strategy: 'throughput',
+      results: {},
+    };
+    info.outbounds[0].bandwidth = {
+      time: '2026-10-29T10:00:00Z',
+      mbps: 185.2,
+      bytes: 33554432,
+      admitted: true,
+    };
+    await openDashboard([data]);
+    const dialog = await openUrlTestDetails();
+    const content = textOf(dialog);
+    expect(content).toContain('On failed and slow servers (TCP/QUIC)');
+    expect(content).toContain('185.2 Mbps');
+    expect(content).not.toContain('Minimum download speed (Mbps)');
+    expect(content).not.toContain('Qualified');
+    expect(content).not.toContain('latency selection remains available');
+    const spans: FakeNode[] = [];
+    (function collect(node: FakeNode | string) {
+      if (typeof node === 'string') return;
+      if (
+        node.type === 'span' &&
+        textOf(node) === 'On failed and slow servers (TCP/QUIC)'
+      )
+        spans.push(node);
+      node.children.forEach(collect);
+    })(dialog);
+    expect(spans).toHaveLength(1);
+    expect(spans[0].attrs.title).toContain('non-QUIC UDP');
+  });
+
   function fallbackSection(levels: string[]) {
     return section('chain', {
       outbounds: [

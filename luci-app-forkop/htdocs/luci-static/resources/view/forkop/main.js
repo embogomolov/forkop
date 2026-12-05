@@ -2239,6 +2239,6593 @@ function isCopyableProxyLink(link) {
   return COPYABLE_PROXY_URI_RE.test((link || "").trim());
 }
 
+// src/validators/messages.ts
+var message = {
+  required: () => _("Required"),
+  nameTaken: () => _("Name already taken"),
+  reservedName: () => _("Reserved name"),
+  slashInName: () => _("The / character is not allowed"),
+  nameCharacters: () => _("Only letters, digits and . _ -"),
+  duplicate: () => _("Duplicate value"),
+  invalidIp: () => _("Invalid IP address"),
+  invalidSubnet: () => _("Invalid subnet"),
+  invalidIpOrSubnet: () => _("Invalid IP address or subnet"),
+  invalidDomain: () => _("Invalid domain"),
+  invalidHost: () => _("Invalid domain or IP address"),
+  invalidPort: () => _("Invalid port"),
+  invalidUrl: () => _("Invalid URL"),
+  invalidJson: () => _("Invalid JSON object"),
+  noTag: () => _("No tag field"),
+  invalidRegex: () => _("Invalid regular expression"),
+  invalidKey: () => _("Invalid key"),
+  invalidUuid: () => _("Invalid UUID"),
+  invalidPath: () => _("Invalid path"),
+  urlOrPath: () => _("URL or absolute path only"),
+  duration: () => _("Format: 30m, 12h, 1d"),
+  wholeNumber: (min, max) => _("Whole number from %d to %d").format(min, max),
+  rangeReversed: () => _("The range starts after it ends"),
+  numberOrRange: () => _("Number or range from 0 to 4294967295"),
+  prefixLength: () => _("Format: 10.0.0.2/24"),
+  prefixRange: (min, max) => _("Prefix length from %d to %d").format(min, max),
+  sectionSelf: () => _("Cannot be this section"),
+  sectionUnavailable: () => _("Section unavailable"),
+  noControlCharacters: () => _("Control characters are not allowed"),
+  fixSettings: () => _("Fix the settings"),
+  // A problem of one entry of a list, said where the whole list stands.
+  item: (name, problem) => name ? `${name}: ${problem}` : problem
+};
+
+// src/validators/validateDomain.ts
+function asciiHostname(hostname) {
+  if (!hostname || /[\s@:/]/.test(hostname) || hostname.startsWith(".") || hostname.endsWith(".")) {
+    return null;
+  }
+  try {
+    return new URL(`http://${hostname}`).hostname;
+  } catch {
+    return null;
+  }
+}
+function validAsciiDomain(hostname, requireDot = true) {
+  if (!hostname || hostname.length > 253) {
+    return false;
+  }
+  const parts = hostname.split(".");
+  if (parts.some((part2) => !part2 || part2.length > 63)) {
+    return false;
+  }
+  if (parts.some((part2) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(part2))) {
+    return false;
+  }
+  if (!requireDot) {
+    return true;
+  }
+  if (parts.length < 2) {
+    return false;
+  }
+  const tld = parts[parts.length - 1];
+  return /^(?:[a-z]{2,}|xn--[a-z0-9-]{2,59})$/.test(tld);
+}
+function validateDomain(domain, allowDotTLD = false) {
+  const normalized = `${domain || ""}`.trim();
+  if (allowDotTLD) {
+    const dotTld = normalized.startsWith(".") ? normalized.slice(1) : "";
+    const ascii2 = asciiHostname(dotTld);
+    if (ascii2 && !ascii2.includes(".") && validAsciiDomain(ascii2, false)) {
+      return true;
+    }
+  }
+  const slashIndex = normalized.indexOf("/");
+  const hostname = slashIndex >= 0 ? normalized.slice(0, slashIndex) : normalized;
+  const path = slashIndex >= 0 ? normalized.slice(slashIndex) : "";
+  const ascii = asciiHostname(hostname);
+  return path && /\s/.test(path) || !ascii || !validAsciiDomain(ascii) ? message.invalidDomain() : true;
+}
+
+// src/validators/validateIp.ts
+function isIPv4(ip) {
+  const ipRegex = /^(?:(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
+  return ipRegex.test(ip);
+}
+function isIPv6(ip) {
+  if (!ip.includes(":") || ip.includes("%")) {
+    return false;
+  }
+  try {
+    new URL(`http://[${ip}]/`);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+function validateIP(ip) {
+  return isIPv4(ip) || isIPv6(ip) ? true : message.invalidIp();
+}
+
+// src/validators/hostPort.ts
+function unbracketHost(host) {
+  if (host.startsWith("[") && host.endsWith("]")) {
+    return host.slice(1, -1);
+  }
+  return host;
+}
+function isValidHost(host) {
+  const normalizedHost = unbracketHost(host);
+  return isIPv4(normalizedHost) || isIPv6(normalizedHost) || validateDomain(normalizedHost) === true;
+}
+function isValidPort(port2) {
+  const normalized = String(port2 ?? "");
+  const value = Number(normalized);
+  return /^\d+$/.test(normalized) && value >= 1 && value <= 65535;
+}
+function parseHostPort(value) {
+  if (!value) {
+    return null;
+  }
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]");
+    if (end <= 1 || value.slice(end + 1, end + 2) !== ":") {
+      return null;
+    }
+    const parsed2 = {
+      host: value.slice(1, end),
+      port: value.slice(end + 2)
+    };
+    return isValidHost(parsed2.host) ? parsed2 : null;
+  }
+  const firstColon = value.indexOf(":");
+  const lastColon = value.lastIndexOf(":");
+  if (firstColon < 0 || firstColon !== lastColon) {
+    return null;
+  }
+  const parsed = {
+    host: value.slice(0, firstColon),
+    port: value.slice(firstColon + 1)
+  };
+  return isValidHost(parsed.host) ? parsed : null;
+}
+
+// src/validators/validateUrl.ts
+function validateUrl(url, protocols = ["http:", "https:"]) {
+  if (!protocols.some((p) => url.indexOf(p + "//") === 0)) {
+    return url.length ? _("Only %s").format(protocols.map((p) => `${p}//`).join(", ")) : message.invalidUrl();
+  }
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.startsWith("[") ? parsed.hostname.slice(1, -1) : parsed.hostname;
+    return (isValidHost(host) || host === "localhost") && (!parsed.port || isValidPort(parsed.port)) ? true : message.invalidUrl();
+  } catch (_e) {
+    return message.invalidUrl();
+  }
+}
+function validateUrlField(value) {
+  const url = `${value || ""}`.trim();
+  return url ? validateUrl(url) : message.required();
+}
+
+// src/forkop/cbi/itemSettings.ts
+var sharedChildPendingSettings = /* @__PURE__ */ new Map();
+function readItemSettingsMap(section_id, settingsKey) {
+  const raw = uci.get(FORKOP_UCI_PACKAGE, section_id, settingsKey);
+  if (!raw) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(`${raw}`);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (_error) {
+    return {};
+  }
+}
+function itemSettingsFlag(settings, key, defaultValue) {
+  const value = settings ? settings[key] : null;
+  if (value === void 0 || value === null || value === "") {
+    return Boolean(defaultValue);
+  }
+  return value === true || `${value}` === "1";
+}
+function settingValueEquals(left, right) {
+  const normalize2 = (value) => {
+    if (Array.isArray(value)) {
+      return JSON.stringify(value.map((item) => `${item || ""}`));
+    }
+    return value === void 0 || value === null ? "" : `${value}`;
+  };
+  return normalize2(left) === normalize2(right);
+}
+function readChildSettings(itemId, keys, defaults) {
+  const result = Object.assign({}, defaults || {});
+  keys.forEach((key) => {
+    const value = uci.get(FORKOP_UCI_PACKAGE, itemId, key);
+    if (value !== null && value !== void 0) {
+      result[key] = Array.isArray(value) ? value.slice() : value;
+    }
+  });
+  return result;
+}
+function changedSettings(base, next, keys) {
+  const result = {};
+  keys.forEach((key) => {
+    if (!settingValueEquals(base ? base[key] : null, next ? next[key] : null)) {
+      result[key] = next ? next[key] : null;
+    }
+  });
+  return result;
+}
+function hasChangedSettings(settings) {
+  return Object.keys(settings || {}).length > 0;
+}
+function childPendingSettingsStore(option2, section_id) {
+  if (option2.sharedPendingSettingsKey) {
+    const key = `${option2.sharedPendingSettingsKey}:${section_id}`;
+    if (!sharedChildPendingSettings.has(key)) {
+      sharedChildPendingSettings.set(key, {});
+    }
+    return sharedChildPendingSettings.get(key);
+  }
+  if (!option2.pendingChildSettings) {
+    option2.pendingChildSettings = {};
+  }
+  if (!option2.pendingChildSettings[section_id]) {
+    option2.pendingChildSettings[section_id] = {};
+  }
+  return option2.pendingChildSettings[section_id];
+}
+function pendingChildSettings(option2, section_id, value, defaults) {
+  const itemValue = `${value || ""}`.trim();
+  const store2 = childPendingSettingsStore(option2, section_id);
+  store2[itemValue] = Object.assign({}, defaults || {}, store2[itemValue]);
+  return store2[itemValue];
+}
+function clearSharedChildPendingSettings() {
+  sharedChildPendingSettings.clear();
+}
+function clearChildPendingSettings(option2, section_id) {
+  if (option2.sharedPendingSettingsKey) {
+    sharedChildPendingSettings.delete(
+      `${option2.sharedPendingSettingsKey}:${section_id}`
+    );
+    return;
+  }
+  if (option2.pendingChildSettings) {
+    delete option2.pendingChildSettings[section_id];
+  }
+}
+
+// src/forkop/cbi/listItems.ts
+function itemValueInput(item) {
+  const hidden = item ? item.querySelector('input[type="hidden"]') : null;
+  return hidden && hidden.parentNode === item ? hidden : null;
+}
+function findDynamicListItemByValue(dl, value) {
+  const stringValue = `${value}`;
+  const items = dl.querySelectorAll(".item");
+  for (let i = 0; i < items.length; i += 1) {
+    const hidden = itemValueInput(items[i]);
+    if (hidden && hidden.value === stringValue) {
+      return items[i];
+    }
+  }
+  return null;
+}
+function dynamicListItemCurrentValue(item, fallback) {
+  const hidden = itemValueInput(item);
+  return hidden ? hidden.value : fallback;
+}
+function dynamicListItemValues(dl) {
+  return Array.from(dl.querySelectorAll(".item")).map((item) => {
+    const hidden = itemValueInput(item);
+    return hidden ? hidden.value : null;
+  }).filter((value) => value != null);
+}
+function renderChildItemLabel(option2, sectionId, itemId) {
+  return textE(
+    "span",
+    { class: "fkp-dynlist-label" },
+    option2.inputValueForItem(sectionId, itemId)
+  );
+}
+function updateDynamicListItemLabel(item, label) {
+  const labelNode = item ? item.querySelector(".fkp-dynlist-label") : null;
+  if (labelNode) {
+    labelNode.textContent = `${label || ""}`;
+  }
+}
+function addDynamicListItem(widget, value, text8) {
+  if (!widget || !widget.node) {
+    return null;
+  }
+  const normalized = `${value || ""}`.trim();
+  if (!normalized) {
+    return null;
+  }
+  const options = widget.options || {};
+  if (typeof options.hasEquivalentValue === "function" && options.hasEquivalentValue(normalized, widget.node)) {
+    widget.dispatchCbiDynlistChange(widget.node, normalized);
+    return null;
+  }
+  widget.addItem(widget.node, normalized, text8 || null, false);
+  widget.dispatchCbiDynlistChange(widget.node, normalized);
+  updateButtonAddDynamicListLayout(widget.node, options.addButtonLabel);
+  return findDynamicListItemByValue(widget.node, normalized);
+}
+function updateButtonAddDynamicListLayout(dl, label) {
+  const addButton = dl ? dl.querySelector(".add-item > .fkp-button-add-control") || dl.querySelector(".add-item > .cbi-button-add") : null;
+  if (!addButton) {
+    return;
+  }
+  if (!addButton.classList.contains("fkp-button-add-control")) {
+    addButton.className = "cbi-dropdown fkp-button-add-control";
+    addButton.replaceChildren(
+      textE(
+        "ul",
+        { tabindex: "-1" },
+        textE("li", { placeholder: "", selected: "", display: "0" })
+      ),
+      textE("span", { "aria-hidden": "true" }, "\u200B")
+    );
+  }
+  const buttonLabel = label || "+";
+  addButton.querySelector("li").textContent = buttonLabel;
+  addButton.setAttribute("role", "button");
+  addButton.setAttribute("tabindex", "0");
+  addButton.setAttribute("aria-label", buttonLabel);
+  addButton.setAttribute(
+    "aria-disabled",
+    dl.hasAttribute("disabled") ? "true" : "false"
+  );
+}
+function setDynamicListItemValue(item, value) {
+  const hidden = itemValueInput(item);
+  if (hidden) {
+    hidden.value = `${value || ""}`;
+  }
+}
+function dynamicListItemLabels(widget) {
+  return Array.from(widget?.node?.querySelectorAll(".fkp-dynlist-label") || []);
+}
+function dynamicListItemNames(widget) {
+  return dynamicListItemLabels(widget).map(
+    (label) => `${label.textContent || ""}`.trim()
+  );
+}
+function validateUniqueDynamicListItemName(widget, itemNode, value) {
+  const currentLabel = itemNode?.querySelector(".fkp-dynlist-label");
+  return dynamicListItemLabels(widget).some(
+    (label) => label !== currentLabel && `${label.textContent || ""}`.trim() === `${value || ""}`.trim()
+  ) ? message.nameTaken() : true;
+}
+
+// src/forkop/cbi/listValues.ts
+function normalizeDynamicListItems(value) {
+  if (!value) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => `${item || ""}`.trim()).filter((item) => item.length);
+  }
+  const normalized = `${value}`.trim();
+  return normalized.length ? [normalized] : [];
+}
+function normalizeOptionValues(value) {
+  if (!value) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.filter(Boolean).map((item) => `${item}`.trim()).filter(Boolean);
+  }
+  return `${value}`.split(/\s+/).map((item) => item.trim()).filter(Boolean);
+}
+function uniqueDynamicListItems(value) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  normalizeDynamicListItems(value).forEach((item) => {
+    if (!seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  });
+  return result;
+}
+
+// src/forkop/cbi/required.ts
+function isBlank(value) {
+  return `${value ?? ""}`.trim() === "";
+}
+function optionListValues(option2, sectionId) {
+  const formValue2 = option2.formvalue(sectionId);
+  return normalizeDynamicListItems(
+    formValue2 != null ? formValue2 : option2.cfgvalue(sectionId)
+  );
+}
+function required(check) {
+  return function(sectionId, value) {
+    if (isBlank(value)) {
+      return message.required();
+    }
+    return check ? check.call(this, sectionId, value) : true;
+  };
+}
+function requiredList(check) {
+  return function(sectionId, value) {
+    if (isBlank(value)) {
+      return optionListValues(this, sectionId).length ? true : message.required();
+    }
+    return check ? check.call(this, sectionId, value) : true;
+  };
+}
+
+// src/forkop/cbi/childItems.ts
+var SECTION_ID_PREFIXES = {
+  connection_link: "link",
+  fallback_group: "group",
+  fallback_level: "level",
+  section: "section",
+  section_interface: "iface",
+  server: "server",
+  server_client: "client",
+  subscription_url: "sub",
+  tunnel: "tunnel",
+  tunnel_peer: "peer",
+  urltest: "urltest"
+};
+var issuedSectionIds = /* @__PURE__ */ new Set();
+function nextSectionId(typeName) {
+  const prefix = SECTION_ID_PREFIXES[typeName] || typeName;
+  for (let i = 0; i < 100; i += 1) {
+    const id = `${prefix}_${Math.floor(Math.random() * 16777216).toString(16).padStart(6, "0")}`;
+    if (!issuedSectionIds.has(id) && !uci.get(FORKOP_UCI_PACKAGE, id)) {
+      issuedSectionIds.add(id);
+      return id;
+    }
+  }
+  return `${prefix}_${Date.now().toString(16)}`;
+}
+function childOwnerOption(ownerOption) {
+  return ownerOption || "section";
+}
+function childItemOrder(item) {
+  const value = item ? item.order : null;
+  const parsed = Number.parseInt(value == null ? "0" : `${value}`, 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+function getChildItemIds(section_id, typeName, ownerOption) {
+  const ownerKey = childOwnerOption(ownerOption);
+  const items = uci.sections(FORKOP_UCI_PACKAGE, typeName).filter((item) => item[ownerKey] === section_id);
+  if (["connection_link", "fallback_level", "tunnel", "tunnel_peer"].includes(
+    typeName
+  )) {
+    items.sort((a, b) => {
+      const orderDiff = childItemOrder(a) - childItemOrder(b);
+      if (orderDiff !== 0) {
+        return orderDiff;
+      }
+      return `${a[".name"] || ""}`.localeCompare(`${b[".name"] || ""}`);
+    });
+  }
+  return items.map((item) => item[".name"]).filter(Boolean);
+}
+function childItemValue(itemId, valueOption, fallback) {
+  if (!valueOption) {
+    return itemId;
+  }
+  const value = uci.get(FORKOP_UCI_PACKAGE, itemId, valueOption);
+  return value == null || value === "" ? fallback || itemId : `${value}`;
+}
+function childItemInputValue(section_id, value, typeName, valueOption, ownerOption) {
+  const itemId = `${value || ""}`;
+  if (isExistingChildItem(section_id, itemId, typeName, ownerOption)) {
+    return childItemValue(itemId, valueOption, itemId);
+  }
+  return itemId;
+}
+function isExistingChildItem(section_id, itemId, typeName, ownerOption) {
+  const ownerKey = childOwnerOption(ownerOption);
+  return Boolean(
+    itemId && uci.get(FORKOP_UCI_PACKAGE, itemId, ".type") === typeName && uci.get(FORKOP_UCI_PACKAGE, itemId, ownerKey) === section_id
+  );
+}
+function createChildItem(section_id, options, inputValue) {
+  const rawValue = `${inputValue || ""}`.trim();
+  if (isExistingChildItem(
+    section_id,
+    rawValue,
+    options.typeName,
+    options.ownerOption
+  )) {
+    return {
+      value: rawValue,
+      text: options.valueOption ? childItemValue(rawValue, options.valueOption, rawValue) : rawValue,
+      created: false
+    };
+  }
+  const requestedId = typeof options.createId === "function" ? `${options.createId(rawValue, section_id) || ""}`.trim() : "";
+  const itemId = requestedId && uci.add(FORKOP_UCI_PACKAGE, options.typeName, requestedId) || requestedId || uci.add(FORKOP_UCI_PACKAGE, options.typeName);
+  uci.set(
+    FORKOP_UCI_PACKAGE,
+    itemId,
+    childOwnerOption(options.ownerOption),
+    section_id
+  );
+  if (options.valueOption) {
+    uci.set(FORKOP_UCI_PACKAGE, itemId, options.valueOption, rawValue);
+  }
+  if (options.defaults && typeof options.defaults === "object") {
+    Object.entries(options.defaults).forEach(([key, value]) => {
+      value = typeof value === "function" ? value(rawValue, section_id, itemId) : value;
+      if (value !== void 0 && value !== null && value !== "") {
+        uci.set(
+          FORKOP_UCI_PACKAGE,
+          itemId,
+          key,
+          Array.isArray(value) ? value.map((item) => `${item || ""}`).filter(Boolean) : `${value}`
+        );
+      }
+    });
+  }
+  return {
+    value: itemId,
+    text: options.valueOption ? rawValue : itemId,
+    created: true
+  };
+}
+function applyChildItemSettings(itemId, settings) {
+  Object.entries(settings || {}).forEach(([key, value]) => {
+    if (!key || key.charAt(0) === ".") {
+      return;
+    }
+    if (settingValueEquals(uci.get(FORKOP_UCI_PACKAGE, itemId, key), value)) {
+      return;
+    }
+    if (value === void 0 || value === null || value === "") {
+      uci.unset(FORKOP_UCI_PACKAGE, itemId, key);
+    } else if (Array.isArray(value)) {
+      const values = value.map((item) => `${item || ""}`.trim()).filter((item) => item.length);
+      if (values.length) {
+        uci.set(FORKOP_UCI_PACKAGE, itemId, key, values);
+      } else {
+        uci.unset(FORKOP_UCI_PACKAGE, itemId, key);
+      }
+    } else {
+      uci.set(FORKOP_UCI_PACKAGE, itemId, key, `${value}`);
+    }
+  });
+}
+function materializeChildItems(section_id, options, inputValue) {
+  const itemIds = [];
+  const seen = /* @__PURE__ */ new Set();
+  const resolved = /* @__PURE__ */ new Map();
+  normalizeDynamicListItems(inputValue).forEach((value) => {
+    let itemId = resolved.get(value);
+    if (itemId == null) {
+      const createdItem = createChildItem(section_id, options, value);
+      itemId = createdItem.value;
+      const stagedSettings = createdItem.created && typeof options.stagedSettings === "function" ? options.stagedSettings(value) : null;
+      if (stagedSettings) {
+        applyChildItemSettings(itemId, stagedSettings);
+      }
+      if (itemId) {
+        resolved.set(value, itemId);
+      }
+    }
+    if (itemId && !seen.has(itemId)) {
+      seen.add(itemId);
+      itemIds.push(itemId);
+    }
+  });
+  return { itemIds, resolved };
+}
+function adoptMaterializedChildItems(option2, section_id, resolved) {
+  let widget = null;
+  try {
+    widget = option2.getUIElement(section_id);
+  } catch (_error) {
+  }
+  if (!widget || !widget.node) {
+    return;
+  }
+  resolved.forEach((itemId, value) => {
+    if (itemId === value) {
+      return;
+    }
+    const item = findDynamicListItemByValue(widget.node, value);
+    if (item) {
+      setDynamicListItemValue(item, itemId);
+    }
+  });
+}
+function removeChildItemsOf(parentId, childType, ownerOption) {
+  getChildItemIds(parentId, childType, ownerOption).forEach(
+    (itemId) => {
+      uci.remove(FORKOP_UCI_PACKAGE, itemId);
+    }
+  );
+}
+function cleanupRemovedChildItems(section_id, typeName, keepValues, ownerOption, removeNested) {
+  const keep = new Set(normalizeDynamicListItems(keepValues));
+  getChildItemIds(section_id, typeName, ownerOption).forEach(
+    (itemId) => {
+      if (!keep.has(itemId)) {
+        removeNested?.(itemId);
+        uci.remove(FORKOP_UCI_PACKAGE, itemId);
+      }
+    }
+  );
+}
+function childItemNameCheck(dialog) {
+  return required((_itemId, value) => dialog.validateName?.(value) ?? true);
+}
+function orderChildItemsByPosition(_ownerId, itemIds) {
+  itemIds.forEach((itemId, index) => {
+    if (uci.get(FORKOP_UCI_PACKAGE, itemId, "order") !== `${index}`) {
+      uci.set(FORKOP_UCI_PACKAGE, itemId, "order", `${index}`);
+    }
+  });
+}
+function parentSectionIdForItem(itemId) {
+  return uci.get(FORKOP_UCI_PACKAGE, itemId, "section") || "";
+}
+
+// src/forkop/cbi/modal.ts
+function reportRefusedSave(error, dialog) {
+  if (dialog?.querySelector(".cbi-input-invalid")) {
+    return;
+  }
+  const message2 = error instanceof Error ? error.message : `${error ?? ""}`;
+  showToast(message2.trim() || _("Settings not saved"), "error");
+}
+function saveSectionModal(sectionRef, modalMap, ev) {
+  const mapNode = sectionRef.getActiveModalMap();
+  const activeMap = dom.findClassInstance(mapNode);
+  let saved = activeMap.save(void 0, true);
+  for (let map = activeMap.parent; map; map = map.parent) {
+    const parent = map;
+    saved = saved.then(() => parent.load()).then(() => parent.reset());
+  }
+  return saved.then(() => sectionRef.handleModalCancel(modalMap, ev, true)).then(
+    () => true,
+    (error) => {
+      reportRefusedSave(error, mapNode);
+      return false;
+    }
+  );
+}
+function modalOptionFormValue(modalMap, section_id, optionName) {
+  const lookup = modalMap && typeof modalMap.lookupOption === "function" ? modalMap.lookupOption(optionName, section_id) : null;
+  return lookup ? lookup[0].formvalue(lookup[1]) : null;
+}
+var SINGLE_FIELD_MODAL_STYLE_ID = "fkp-single-field-modal-styles";
+function cleanFormSectionData(sectionData) {
+  const result = {};
+  Object.entries(sectionData || {}).forEach(
+    ([key, value]) => {
+      if (!key || key.charAt(0) === ".") {
+        return;
+      }
+      result[key] = Array.isArray(value) ? value.slice() : value;
+    }
+  );
+  return result;
+}
+var SINGLE_FIELD_MODAL_CLASS = "fkp-single-field-modal";
+function ensureSingleFieldModalStyles() {
+  if (typeof document === "undefined" || !document.head || document.getElementById(SINGLE_FIELD_MODAL_STYLE_ID)) {
+    return;
+  }
+  document.head.insertAdjacentHTML(
+    "beforeend",
+    `<style id="${SINGLE_FIELD_MODAL_STYLE_ID}">
+      .${SINGLE_FIELD_MODAL_CLASS} .cbi-value-title {
+        display: none;
+      }
+
+      .${SINGLE_FIELD_MODAL_CLASS} .cbi-value-field {
+        width: 100%;
+        max-width: 100%;
+        flex: 1 1 auto;
+        float: none;
+        padding-left: 0;
+        margin-left: 0;
+      }
+
+      .${SINGLE_FIELD_MODAL_CLASS} .cbi-value {
+        margin-bottom: 0;
+      }
+    </style>`
+  );
+}
+function renderStackedJsonSettingsModal(title, map, onSave, options = {}) {
+  const modal = document.querySelector("#modal_overlay > .modal.cbi-modal");
+  const activeMap = modal ? modal.querySelector(".cbi-map:not(.hidden)") : null;
+  const buttonRow = modal ? modal.querySelector("div.button-row") : null;
+  const heading = modal ? modal.querySelector("h4") : null;
+  if (!modal || !activeMap || !buttonRow || !heading) {
+    return Promise.resolve();
+  }
+  return map.render().then((nodes) => {
+    if (options.singleField) {
+      ensureSingleFieldModalStyles();
+      nodes.classList.add(SINGLE_FIELD_MODAL_CLASS);
+    }
+    const titleNode = textE("span", {}, title ? ` \xBB ${title}` : "");
+    const originalButtonClass = buttonRow.getAttribute("class") || "";
+    const originalButtonNodes = Array.from(buttonRow.childNodes);
+    let closed = false;
+    let saveButton;
+    const restoreButtonRow = () => {
+      buttonRow.textContent = "";
+      originalButtonNodes.forEach((node) => buttonRow.appendChild(node));
+      buttonRow.setAttribute("class", originalButtonClass);
+    };
+    const close = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (nodes.parentNode) {
+        nodes.parentNode.removeChild(nodes);
+      }
+      if (titleNode.parentNode) {
+        titleNode.parentNode.removeChild(titleNode);
+      }
+      activeMap.classList.remove("hidden");
+      restoreButtonRow();
+    };
+    const save = () => {
+      if (saveButton) {
+        saveButton.disabled = true;
+      }
+      return map.parse().then(
+        () => Promise.resolve(
+          onSave(cleanFormSectionData(map.data.get(map.config, "settings")))
+        )
+      ).then(close).catch((error) => {
+        reportRefusedSave(error, nodes);
+        if (saveButton) {
+          saveButton.disabled = false;
+        }
+      });
+    };
+    buttonRow.textContent = "";
+    buttonRow.append(
+      // Leaving a stacked dialog puts the parent back rather than closing anything.
+      textE(
+        "button",
+        {
+          class: "btn cbi-button",
+          click: close
+        },
+        _("Back")
+      ),
+      " ",
+      ...(() => {
+        saveButton = textE(
+          "button",
+          {
+            class: "btn cbi-button cbi-button-positive important",
+            click: save
+          },
+          options.saveLabel || _("Save")
+        );
+        const action = options.secondaryAction;
+        return action ? [
+          textE(
+            "span",
+            {
+              style: "display: inline-flex; align-items: center; gap: 4px"
+            },
+            [
+              renderButton({
+                classNames: ["cbi-button", "cbi-button-neutral"],
+                icon: action.icon,
+                text: action.label,
+                onClick: () => action.run(save)
+              }),
+              saveButton
+            ]
+          )
+        ] : [saveButton];
+      })()
+    );
+    heading.appendChild(titleNode);
+    activeMap.classList.add("hidden");
+    activeMap.parentNode.insertBefore(nodes, activeMap.nextElementSibling);
+  });
+}
+function showChildItemSettingsModal(section_id, itemValue, option2, settings) {
+  const value = `${itemValue || ""}`.trim();
+  const existing = isExistingChildItem(
+    section_id,
+    value,
+    settings.typeName,
+    settings.ownerOption
+  );
+  const inputValue = childItemInputValue(
+    section_id,
+    value,
+    settings.typeName,
+    settings.valueOption,
+    settings.ownerOption
+  );
+  const defaults = typeof settings.defaults === "function" ? settings.defaults(inputValue, existing) : Object.assign({}, settings.defaults || {});
+  const initialSettings = existing ? readChildSettings(value, settings.keys, defaults) : Object.assign(
+    {},
+    // An item still being added has nothing to restore and takes fresh defaults.
+    inputValue ? pendingChildSettings(option2, section_id, inputValue, defaults) : defaults
+  );
+  const data = {
+    settings: Object.assign({}, initialSettings)
+  };
+  const map = new form.JSONMap(data);
+  const itemSection = map.section(form.NamedSection, "settings");
+  itemSection.anonymous = true;
+  itemSection.addremove = false;
+  settings.addOptions(itemSection, {
+    parentSectionId: () => section_id,
+    ownerId: () => value || section_id,
+    itemValue: () => inputValue,
+    listOption: option2,
+    validateName: settings.validateName
+  });
+  return renderStackedJsonSettingsModal(
+    settings.title(inputValue),
+    map,
+    (nextSettings) => {
+      if (existing) {
+        const diff = changedSettings(
+          initialSettings,
+          nextSettings,
+          settings.keys
+        );
+        if (hasChangedSettings(diff)) {
+          applyChildItemSettings(value, diff);
+        }
+        if (typeof settings.afterSave === "function") {
+          settings.afterSave(value, inputValue, nextSettings, existing);
+        }
+        return;
+      }
+      const nextInputValue = `${nextSettings[settings.valueOption ?? ""] || inputValue || ""}`.trim();
+      const store2 = childPendingSettingsStore(option2, section_id);
+      if (nextInputValue !== inputValue) {
+        delete store2[inputValue];
+        setDynamicListItemValue(settings.itemNode, nextInputValue);
+      }
+      store2[nextInputValue] = nextSettings;
+      if (typeof settings.afterSave === "function") {
+        settings.afterSave(value, nextInputValue, nextSettings, existing);
+      }
+    }
+  );
+}
+function setModalOptionValue(map, option2, value) {
+  map.data.set(map.config, "settings", option2.option, value);
+  const element3 = typeof option2.getUIElement === "function" ? option2.getUIElement("settings") : null;
+  if (element3 && typeof element3.setValue === "function") {
+    element3.setValue(value);
+    element3.triggerValidation();
+  }
+}
+
+// src/validators/validateSingBoxDuration.ts
+function isSingBoxDuration(value) {
+  return /^(?=.*[1-9])([0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s|m|h|d))+$/.test(value);
+}
+var UNIT_SECONDS = {
+  ns: 1e-9,
+  us: 1e-6,
+  ms: 1e-3,
+  s: 1,
+  m: 60,
+  h: 3600,
+  d: 86400
+};
+function singBoxDurationSeconds(value) {
+  const text8 = `${value ?? ""}`.trim();
+  if (!isSingBoxDuration(text8)) {
+    return null;
+  }
+  return [...text8.matchAll(/([0-9]+(?:\.[0-9]+)?)(ns|us|ms|s|m|h|d)/g)].reduce(
+    (total, [, amount, unit]) => total + Number(amount) * UNIT_SECONDS[unit],
+    0
+  );
+}
+function validateOptionalSingBoxDuration(value) {
+  const normalized = value ? `${value}`.trim() : "";
+  return !normalized || isSingBoxDuration(normalized) ? true : message.duration();
+}
+function validateRequiredSingBoxDuration(value) {
+  const normalized = value ? `${value}`.trim() : "";
+  return normalized ? validateOptionalSingBoxDuration(normalized) : message.required();
+}
+
+// src/validators/validatePath.ts
+function validatePath(value) {
+  if (!value) {
+    return message.required();
+  }
+  return /^\/[a-zA-Z0-9_\-/.]+$/.test(value) ? true : message.invalidPath();
+}
+
+// src/helpers/nextNumberedName.ts
+function nextNumberedName(prefix, taken, separator = " #") {
+  const marker = `${prefix}${separator}`;
+  const highest = Math.max(
+    0,
+    ...taken.map((name) => {
+      const label = `${name}`.trim();
+      const digits = label.slice(marker.length);
+      return label.startsWith(marker) && /^\d+$/.test(digits) ? Number(digits) : 0;
+    })
+  );
+  return `${marker}${highest + 1}`;
+}
+
+// src/forkop/cbi/annotations.ts
+function createAnnotationKey(annotation) {
+  return `${annotation.start}:${annotation.end}`;
+}
+function addAnnotationIssue(annotationMap, annotation, message2) {
+  const key = createAnnotationKey(annotation);
+  const existing = annotationMap.get(key);
+  if (existing) {
+    if (!existing.messages.includes(message2)) {
+      existing.messages.push(message2);
+    }
+    return;
+  }
+  annotationMap.set(key, {
+    start: annotation.start,
+    end: annotation.end,
+    messages: [message2]
+  });
+}
+function finalizeAnnotations(annotationMap) {
+  return Array.from(annotationMap.values()).map((annotation) => ({
+    start: annotation.start,
+    end: annotation.end,
+    message: annotation.messages.join("; ")
+  })).sort((left, right) => left.start - right.start || left.end - right.end);
+}
+
+// src/helpers/escapeHtml.ts
+function escapeHtml(value) {
+  return `${value}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// src/validators/validateSavedSize.ts
+var MAX_SAVED_KB = 96;
+function validateSavedSize(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(`${value ?? ""}`));
+  const kilobytes = Math.ceil(bytes.length / 1024);
+  return kilobytes <= MAX_SAVED_KB ? true : _("At most %d KB, this is %d KB").format(MAX_SAVED_KB, kilobytes);
+}
+
+// src/forkop/cbi/annotatedTextarea.ts
+var ANNOTATED_TEXTAREA_STYLE_ID = "fkp-annotated-textarea-styles";
+function ensureAnnotatedTextareaStyles() {
+  if (typeof document === "undefined" || !document.head || document.getElementById(ANNOTATED_TEXTAREA_STYLE_ID)) {
+    return;
+  }
+  document.head.insertAdjacentHTML(
+    "beforeend",
+    `<style id="${ANNOTATED_TEXTAREA_STYLE_ID}">
+      .fkp-annotated-textarea {
+        position: relative;
+      }
+
+      .fkp-annotated-textarea > textarea {
+        position: relative;
+        z-index: 1;
+        background: transparent !important;
+      }
+
+      .fkp-annotated-textarea__overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        overflow: hidden;
+        box-sizing: border-box;
+        color: transparent;
+        white-space: pre-wrap;
+        word-break: break-word;
+        overflow-wrap: break-word;
+      }
+
+      .fkp-annotated-textarea__invalid {
+        color: transparent;
+        text-decoration-line: underline;
+        text-decoration-style: wavy;
+        text-decoration-color: var(--error-color-medium, #d44);
+        text-decoration-thickness: 1.5px;
+        text-underline-offset: 2px;
+        text-decoration-skip-ink: none;
+      }
+    </style>`
+  );
+}
+function applyTextareaInputAttributes(textarea) {
+  textarea.setAttribute("spellcheck", "false");
+  textarea.setAttribute("autocomplete", "off");
+  textarea.setAttribute("autocorrect", "off");
+  textarea.setAttribute("autocapitalize", "off");
+  textarea.setAttribute("data-gramm", "false");
+  textarea.setAttribute("data-gramm_editor", "false");
+  textarea.setAttribute("data-enable-grammarly", "false");
+  textarea.style.resize = "vertical";
+  textarea.style.maxWidth = "100%";
+  const getRowsMinHeight = () => {
+    const rows = Number.parseInt(textarea.getAttribute("rows") || "0", 10);
+    if (!rows || typeof window === "undefined") {
+      return 0;
+    }
+    const style = window.getComputedStyle(textarea);
+    const fontSize = Number.parseFloat(style.fontSize) || 16;
+    const lineHeight = Number.parseFloat(style.lineHeight) || Math.ceil(fontSize * 1.2);
+    const verticalPadding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
+    const verticalBorder = (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
+    return Math.ceil(rows * lineHeight + verticalPadding + verticalBorder);
+  };
+  const applyMinHeight = () => {
+    if (textarea.hasAttribute("data-fkp-default-min-height")) {
+      return true;
+    }
+    textarea.style.minHeight = "";
+    const rowsHeight = textarea.style.height ? 0 : textarea.offsetHeight;
+    if (rowsHeight > 0) {
+      textarea.setAttribute("data-fkp-default-min-height", `${rowsHeight}`);
+      textarea.style.minHeight = `${rowsHeight}px`;
+      return true;
+    }
+    const estimate = getRowsMinHeight();
+    if (estimate > 0) {
+      textarea.style.minHeight = `${estimate}px`;
+    }
+    return false;
+  };
+  if (!applyMinHeight() && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(() => {
+      if (!applyMinHeight()) {
+        window.setTimeout(applyMinHeight, 0);
+      }
+    });
+  }
+  textarea.addEventListener("focus", applyMinHeight);
+  textarea.addEventListener("pointerdown", applyMinHeight);
+}
+function syncAnnotatedTextareaOverlay(textarea, wrapper, overlay) {
+  if (typeof window === "undefined" || !textarea || !wrapper || !overlay || typeof window.getComputedStyle !== "function") {
+    return;
+  }
+  const style = window.getComputedStyle(textarea);
+  wrapper.style.backgroundColor = style.backgroundColor;
+  wrapper.style.borderRadius = style.borderRadius;
+  overlay.style.font = style.font;
+  overlay.style.lineHeight = style.lineHeight;
+  overlay.style.letterSpacing = style.letterSpacing;
+  overlay.style.paddingTop = style.paddingTop;
+  overlay.style.paddingRight = style.paddingRight;
+  overlay.style.paddingBottom = style.paddingBottom;
+  overlay.style.paddingLeft = style.paddingLeft;
+  overlay.style.borderTopWidth = style.borderTopWidth;
+  overlay.style.borderRightWidth = style.borderRightWidth;
+  overlay.style.borderBottomWidth = style.borderBottomWidth;
+  overlay.style.borderLeftWidth = style.borderLeftWidth;
+  overlay.style.borderStyle = "solid";
+  overlay.style.borderColor = "transparent";
+  overlay.style.textAlign = style.textAlign;
+  overlay.style.direction = style.direction;
+  overlay.style.tabSize = style.tabSize;
+  overlay.style.textIndent = style.textIndent;
+  overlay.style.textTransform = style.textTransform;
+  overlay.style.boxSizing = style.boxSizing;
+  overlay.style.scrollPaddingTop = style.scrollPaddingTop;
+  overlay.scrollTop = textarea.scrollTop;
+  overlay.scrollLeft = textarea.scrollLeft;
+}
+function renderAnnotatedTextareaOverlay(value, annotations) {
+  const text8 = value ? `${value}` : "";
+  const normalizedAnnotations = Array.isArray(annotations) ? annotations : [];
+  if (!text8.length) {
+    return "&#8203;";
+  }
+  if (!normalizedAnnotations.length) {
+    return `${escapeHtml(text8)}${text8.endsWith("\n") ? "\n " : ""}`;
+  }
+  let cursor2 = 0;
+  let html = "";
+  normalizedAnnotations.forEach((annotation) => {
+    if (annotation.start < cursor2 || annotation.start >= annotation.end || annotation.start < 0) {
+      return;
+    }
+    html += escapeHtml(text8.slice(cursor2, annotation.start));
+    html += `<span class="fkp-annotated-textarea__invalid">${escapeHtml(
+      text8.slice(annotation.start, annotation.end)
+    )}</span>`;
+    cursor2 = annotation.end;
+  });
+  html += escapeHtml(text8.slice(cursor2));
+  if (text8.endsWith("\n")) {
+    html += "\n ";
+  }
+  return html;
+}
+function attachAnnotatedTextarea(textarea, analyzer) {
+  if (!textarea || typeof analyzer !== "function") {
+    return;
+  }
+  ensureAnnotatedTextareaStyles();
+  if (textarea.__forkopAnnotatedTextareaController) {
+    textarea.__forkopAnnotatedTextareaController.analyzer = analyzer;
+    textarea.__forkopAnnotatedTextareaController.update();
+    return;
+  }
+  const wrapper = textarea.parentNode;
+  if (!wrapper) {
+    return;
+  }
+  wrapper.classList.add("fkp-annotated-textarea");
+  const overlay = document.createElement("div");
+  overlay.className = "fkp-annotated-textarea__overlay";
+  overlay.setAttribute("aria-hidden", "true");
+  wrapper.insertBefore(overlay, textarea.nextSibling);
+  const controller = {
+    analyzer,
+    textarea,
+    wrapper,
+    overlay,
+    update() {
+      const analysis = this.analyzer(this.textarea.value);
+      this.overlay.innerHTML = renderAnnotatedTextareaOverlay(
+        this.textarea.value,
+        analysis.annotations
+      );
+      syncAnnotatedTextareaOverlay(this.textarea, this.wrapper, this.overlay);
+    }
+  };
+  textarea.__forkopAnnotatedTextareaController = controller;
+  const updateAnnotatedTextarea = () => controller.update();
+  textarea.addEventListener("input", updateAnnotatedTextarea);
+  textarea.addEventListener("change", updateAnnotatedTextarea);
+  textarea.addEventListener("scroll", updateAnnotatedTextarea, {
+    passive: true
+  });
+  textarea.addEventListener("keyup", updateAnnotatedTextarea);
+  if (typeof ResizeObserver === "function") {
+    const resizeObserver = new ResizeObserver(() => controller.update());
+    resizeObserver.observe(textarea);
+    controller.resizeObserver = resizeObserver;
+  }
+  controller.update();
+}
+function parseCommentAwareListTokens(value) {
+  const text8 = value ? `${value}` : "";
+  const tokens = [];
+  const lines3 = text8.split(/\r\n|\r|\n/);
+  const newlines = text8.match(/\r\n|\r|\n/g) || [];
+  let offset = 0;
+  lines3.forEach((line, index) => {
+    const hashIndex = line.indexOf("#");
+    const slashIndex = line.indexOf("//");
+    let commentIndex = -1;
+    if (hashIndex >= 0 && slashIndex >= 0) {
+      commentIndex = Math.min(hashIndex, slashIndex);
+    } else if (hashIndex >= 0) {
+      commentIndex = hashIndex;
+    } else if (slashIndex >= 0) {
+      commentIndex = slashIndex;
+    }
+    const source = commentIndex >= 0 ? line.slice(0, commentIndex) : line;
+    const matcher = /[^,\s]+/g;
+    let match;
+    while ((match = matcher.exec(source)) !== null) {
+      tokens.push({
+        value: match[0],
+        start: offset + match.index,
+        end: offset + match.index + match[0].length
+      });
+    }
+    offset += line.length + (newlines[index] ? newlines[index].length : 0);
+  });
+  return tokens;
+}
+function analyzeTextListValue(value, validateItem, options = {}) {
+  const tokens = parseCommentAwareListTokens(value ? `${value}` : "");
+  const duplicateMessage = options.duplicateMessage || message.duplicate();
+  const annotationMap = /* @__PURE__ */ new Map();
+  const errors = [];
+  const seen = /* @__PURE__ */ new Set();
+  tokens.forEach((token) => {
+    if (typeof validateItem === "function") {
+      const validation = validateItem(token.value);
+      if (validation !== true) {
+        errors.push(`${token.value}: ${validation}`);
+        addAnnotationIssue(annotationMap, token, validation);
+      }
+    }
+    const normalized = options.normalizeDuplicateValue ? options.normalizeDuplicateValue(token.value) : token.value;
+    if (!normalized) {
+      return;
+    }
+    if (seen.has(normalized)) {
+      errors.push(`${token.value}: ${duplicateMessage}`);
+      addAnnotationIssue(annotationMap, token, duplicateMessage);
+      return;
+    }
+    seen.add(normalized);
+  });
+  if (!errors.length) {
+    return { valid: true, message: "", annotations: [] };
+  }
+  return {
+    valid: false,
+    message: errors.join("\n"),
+    annotations: finalizeAnnotations(annotationMap)
+  };
+}
+function configureTextareaOption(option2, analyzer) {
+  const originalRenderWidget = option2.renderWidget;
+  let validate = option2.validate;
+  const validateWithSize = function(section_id, value) {
+    const size = validateSavedSize(value);
+    if (size !== true) return size;
+    return validate ? validate.call(this, section_id, value) : true;
+  };
+  option2.renderWidget = function(section_id, option_index, cfgvalue) {
+    if (this.validate !== validateWithSize) {
+      validate = this.validate;
+      this.validate = validateWithSize;
+    }
+    const node = originalRenderWidget.call(
+      this,
+      section_id,
+      option_index,
+      cfgvalue
+    );
+    const textarea = node && typeof node.querySelector === "function" ? node.querySelector("textarea") : node;
+    if (textarea) {
+      applyTextareaInputAttributes(textarea);
+      textarea.addEventListener("input", () => {
+        node.dispatchEvent(new CustomEvent("widget-change", { bubbles: true }));
+      });
+      if (typeof analyzer === "function") {
+        attachAnnotatedTextarea(textarea, analyzer);
+      }
+    }
+    return node;
+  };
+}
+
+// src/forkop/tabs/sections/validators.ts
+function validateRegex(value) {
+  if (!value || !value.length) {
+    return true;
+  }
+  try {
+    new RegExp(value.replace(/^\(\?i\)/, "").replace(/\(\?P</g, "(?<"));
+    return true;
+  } catch (_error) {
+    return message.invalidRegex();
+  }
+}
+
+// src/forkop/tabs/sections/subscriptions/overrides.ts
+function subscriptionOverrideKeys() {
+  return [
+    "override_prefix",
+    "override_suffix",
+    "override_rename",
+    "override_patch"
+  ];
+}
+var OVERRIDE_PATCH_PLACEHOLDER = [
+  "{",
+  '  "packet_encoding": "xudp",',
+  '  "tls": {',
+  '    "utls": {',
+  '      "enabled": true,',
+  '      "fingerprint": "chrome"',
+  "    }",
+  "  }",
+  "}"
+].join("\n");
+var RESERVED_OVERRIDE_PATCH_PATHS = ["detour"];
+function reservedOverridePatchPath(document2) {
+  return RESERVED_OVERRIDE_PATCH_PATHS.find((path) => {
+    let node = document2;
+    for (const segment of path.split(".")) {
+      if (!node || typeof node !== "object" || Array.isArray(node)) {
+        return false;
+      }
+      node = node[segment];
+    }
+    return node !== void 0 && node !== null;
+  });
+}
+function subscriptionRenameLines(value) {
+  const lines3 = Array.isArray(value) ? value : value ? [value] : [];
+  return lines3.map((line) => `${line ?? ""}`.trim()).filter(Boolean);
+}
+function validateRenameReplacement(replacement) {
+  return /\$[0-9]+[A-Za-z_]/.test(`${replacement}`.replace(/\$\$/g, "")) ? _("Before a letter, write ${1} instead of $1") : true;
+}
+function showSubscriptionOverrideModal(parentMap, itemId) {
+  const read = (key) => parentMap.data.get(parentMap.config, itemId, key);
+  const settings = {};
+  subscriptionOverrideKeys().forEach((key) => {
+    settings[key] = key === "override_rename" ? subscriptionRenameLines(read(key)) : `${read(key) ?? ""}`;
+  });
+  const data = { settings };
+  const map = new form.JSONMap(data);
+  const itemSection = map.section(form.NamedSection, "settings");
+  itemSection.anonymous = true;
+  itemSection.addremove = false;
+  let o = itemSection.option(
+    form.Value,
+    "override_prefix",
+    _("Name prefix"),
+    _("Added in front of every server name")
+  );
+  o.rmempty = true;
+  o = itemSection.option(
+    form.Value,
+    "override_suffix",
+    _("Name suffix"),
+    _("Added after every server name")
+  );
+  o.rmempty = true;
+  o = itemSection.option(
+    form.DynamicList,
+    "override_rename",
+    _("Rename servers"),
+    _(
+      "One rule per line: pattern => replacement, applied in order. The pattern is a regular expression, $1 in the replacement keeps a captured group and ${1} keeps it in front of a letter. Example: ^HK-(.*)$ => Hong Kong $1"
+    )
+  );
+  o.rmempty = true;
+  o.validate = function(_sectionId, value) {
+    const normalized = `${value || ""}`.trim();
+    if (!normalized) {
+      return true;
+    }
+    const separator = normalized.indexOf("=>");
+    const pattern = separator < 0 ? "" : normalized.slice(0, separator).trim();
+    if (!pattern) {
+      return _("Format: pattern => replacement");
+    }
+    const patternError = validateRegex(pattern);
+    if (patternError !== true) {
+      return patternError;
+    }
+    return validateRenameReplacement(normalized.slice(separator + 2).trim());
+  };
+  const patchOption = itemSection.option(
+    form.TextValue,
+    "override_patch",
+    "JSON",
+    _(
+      "A JSON object merged into every server. Parameters a server does not support are skipped, matching parameters are overwritten"
+    )
+  );
+  patchOption.placeholder = OVERRIDE_PATCH_PLACEHOLDER;
+  patchOption.rows = 10;
+  patchOption.wrap = "soft";
+  patchOption.textarea = true;
+  patchOption.rmempty = true;
+  patchOption.validate = function(_sectionId, value) {
+    const normalized = `${value || ""}`.trim();
+    if (!normalized) {
+      return true;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(normalized);
+    } catch (_error) {
+      return message.invalidJson();
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return message.invalidJson();
+    }
+    const reserved = reservedOverridePatchPath(parsed);
+    if (reserved) {
+      return _("%s is set by the cascade connection").format(reserved);
+    }
+    return true;
+  };
+  configureTextareaOption(patchOption);
+  return renderStackedJsonSettingsModal(
+    _("Server parameters"),
+    map,
+    (saved) => {
+      subscriptionOverrideKeys().forEach((key) => {
+        const value = key === "override_rename" ? subscriptionRenameLines(saved[key]) : `${saved[key] ?? ""}`.trim();
+        if (value.length) {
+          parentMap.data.set(parentMap.config, itemId, key, value);
+        } else {
+          parentMap.data.unset(parentMap.config, itemId, key);
+        }
+      });
+    }
+  );
+}
+
+// src/forkop/tabs/sections/subscriptions/model.ts
+var defaultSubscriptionHeaderLines = [];
+var defaultSubscriptionHeadersPromise = null;
+function loadDefaultSubscriptionHeaders() {
+  if (defaultSubscriptionHeadersPromise) {
+    return defaultSubscriptionHeadersPromise;
+  }
+  defaultSubscriptionHeadersPromise = fs.exec("/usr/bin/forkop", ["get_subscription_default_headers"]).then((response) => {
+    if (response.code) {
+      throw new Error(_("Failed to load default subscription headers"));
+    }
+    const parsed = JSON.parse(response.stdout || "[]");
+    if (!Array.isArray(parsed)) {
+      throw new Error(_("Failed to load default subscription headers"));
+    }
+    defaultSubscriptionHeaderLines = parsed.map((value) => `${value || ""}`.trim()).filter(Boolean);
+    return defaultSubscriptionHeaderLines.slice();
+  }).catch((error) => {
+    defaultSubscriptionHeadersPromise = null;
+    throw error;
+  });
+  return defaultSubscriptionHeadersPromise;
+}
+function optionMapValue(option2, section_id, key) {
+  const value = option2 && option2.map && option2.map.data ? option2.map.data.get(option2.map.config, section_id, key) : uci.get(FORKOP_UCI_PACKAGE, section_id, key);
+  return value == null ? "" : value;
+}
+function currentOptionValue(option2, section_id, key) {
+  const value = modalOptionFormValue(option2.map, section_id, key);
+  return value == null ? optionMapValue(option2, section_id, key) : value;
+}
+function remoteSubscriptionUrlSettingsKeys() {
+  return [
+    "subscription_update_enabled",
+    "subscription_update_interval",
+    "download_via_proxy_enabled",
+    "download_via_proxy_section",
+    "header",
+    "show_dashboard_metadata"
+  ];
+}
+function subscriptionUrlSettingsKeys() {
+  return [
+    ...remoteSubscriptionUrlSettingsKeys(),
+    "tag",
+    "detour_section",
+    "server_filter_mode",
+    "include_outbounds",
+    "include_regex",
+    "exclude_outbounds",
+    "exclude_types",
+    "exclude_regex",
+    ...subscriptionOverrideKeys()
+  ];
+}
+function applyRemoteSubscriptionUrlSettings(itemId, settings) {
+  const remote = {};
+  remoteSubscriptionUrlSettingsKeys().forEach((key) => {
+    remote[key] = settings[key];
+  });
+  applyChildItemSettings(itemId, remote);
+}
+function cleanupRemoteSubscriptionUrlSettings(itemId) {
+  remoteSubscriptionUrlSettingsKeys().forEach(
+    (key) => uci.unset(FORKOP_UCI_PACKAGE, itemId, key)
+  );
+}
+function defaultSubscriptionUrlSettings(headers = [], tag = "sub1", remote = true) {
+  const settings = {
+    tag,
+    server_filter_mode: "all"
+  };
+  if (remote) {
+    Object.assign(settings, {
+      subscription_update_enabled: "1",
+      subscription_update_interval: "1h",
+      download_via_proxy_enabled: "0",
+      header: Array.isArray(headers) ? headers.slice() : [],
+      show_dashboard_metadata: "1"
+    });
+  }
+  return settings;
+}
+function listedSubscriptionValues(sectionId, option2) {
+  return liveListValues(option2, sectionId) || getChildItemIds(sectionId, "subscription_url");
+}
+function liveListValues(option2, sectionId) {
+  let values = null;
+  try {
+    values = option2 && option2.formvalue ? option2.formvalue(sectionId) : null;
+  } catch (_error) {
+    return null;
+  }
+  return Array.isArray(values) ? values.map((value) => `${value || ""}`.trim()).filter(Boolean) : null;
+}
+function listedSubscriptionTag(sectionId, value) {
+  return isExistingChildItem(sectionId, value, "subscription_url") ? `${uci.get(FORKOP_UCI_PACKAGE, value, "tag") || ""}`.trim() : "";
+}
+function configuredSubscriptionTags(sectionId, option2, excluded = [], values = listedSubscriptionValues(sectionId, option2)) {
+  return values.filter((value) => !excluded.includes(value)).map((value) => listedSubscriptionTag(sectionId, value)).filter(Boolean);
+}
+function nextSubscriptionTag(sectionId, option2, values = listedSubscriptionValues(sectionId, option2)) {
+  return nextNumberedName(
+    "sub",
+    configuredSubscriptionTags(sectionId, option2, [], values),
+    ""
+  );
+}
+function subscriptionListItemLabel(sectionId, value) {
+  return textE(
+    "span",
+    { class: "fkp-dynlist-label" },
+    listedSubscriptionTag(sectionId, value) || childItemInputValue(sectionId, value, "subscription_url", "url")
+  );
+}
+function parseSubscriptionUrlEntry(value) {
+  const normalized = value ? `${value}`.trim() : "";
+  if (!normalized.length) {
+    return { valid: true, url: "" };
+  }
+  if (normalized.includes("|")) {
+    return {
+      valid: false,
+      message: _("Set the User-Agent under Headers")
+    };
+  }
+  return { valid: true, url: normalized };
+}
+function isRemoteSubscriptionSource(value) {
+  const source = `${value || ""}`.trim();
+  return source.startsWith("http://") || source.startsWith("https://");
+}
+function validateSubscriptionUrlEntry(_section_id, value) {
+  if (!value || value.length === 0) {
+    return true;
+  }
+  const parsed = parseSubscriptionUrlEntry(value);
+  if (!parsed.valid) {
+    return parsed.message;
+  }
+  const validation = isRemoteSubscriptionSource(parsed.url) ? validateUrl(`${parsed.url}`) : validatePath(`${parsed.url}`);
+  return validation === true ? true : message.urlOrPath();
+}
+
+// src/forkop/tabs/sections/healthCheck.ts
+function validateExpectedStatus(value) {
+  const normalized = `${value || ""}`.trim();
+  if (!normalized || normalized === "*") {
+    return true;
+  }
+  const parts = normalized.replaceAll(",", "/").split("/");
+  const valid = parts.length <= 28 && parts.every((part2) => {
+    if (!part2.trim()) {
+      return true;
+    }
+    const codes = part2.split("-").map((bound) => bound.trim().replace(/[[\] ]/g, ""));
+    return codes.length <= 2 && codes.every(
+      (code) => /^[0-9]+$/.test(code) && Number(code) >= 100 && Number(code) <= 599
+    ) && (codes.length === 1 || Number(codes[0]) <= Number(codes[1]));
+  });
+  return valid ? true : _("Format: *, 204, 200-299");
+}
+function addExpectedStatusOption(itemSection) {
+  const o = itemSection.option(
+    form.Value,
+    "expected_status",
+    _("Expected status"),
+    _(
+      "HTTP status codes of a successful check. * is any response, or values and ranges: 204/200-299"
+    )
+  );
+  o.default = "*";
+  o.validate = function(_itemId, value) {
+    return validateExpectedStatus(value);
+  };
+}
+function addGroupHealthCheckTailOptions(itemSection, idleTimeoutDefault, intervalOption, includeInterruptFlag = true) {
+  let o = itemSection.option(
+    form.Value,
+    "idle_timeout",
+    _("Idle timeout"),
+    _("How long until health checks stop when the group is unused")
+  );
+  o.default = idleTimeoutDefault;
+  o.validate = function(itemId, value) {
+    const duration = validateRequiredSingBoxDuration(value);
+    if (duration !== true) {
+      return duration;
+    }
+    const interval = singBoxDurationSeconds(
+      currentOptionValue(this, itemId, intervalOption)
+    );
+    return interval != null && interval > singBoxDurationSeconds(value) ? _("Shorter than the check interval") : true;
+  };
+  if (includeInterruptFlag) {
+    o = itemSection.option(
+      form.Flag,
+      "interrupt_exist_connections",
+      _("Interrupt connections"),
+      _("Drop every active connection when the selected server changes")
+    );
+    o.default = "0";
+    o.rmempty = false;
+  }
+}
+
+// src/forkop/cbi/uci.ts
+function getUciSectionName(section2) {
+  return section2 && section2[".name"] ? section2[".name"] : "";
+}
+function getUciSectionLabel(section2) {
+  return section2 && section2.label || getUciSectionName(section2);
+}
+function plainObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function getConfigListValues(section_id, key) {
+  return normalizeOptionValues(uci.get(FORKOP_UCI_PACKAGE, section_id, key));
+}
+function stringArraysEqual(left, right) {
+  const first = normalizeDynamicListItems(left);
+  const second = normalizeDynamicListItems(right);
+  return first.length === second.length && first.every((value, index) => value === second[index]);
+}
+function writeListOption(section_id, key, values) {
+  const normalized = normalizeOptionValues(values);
+  if (stringArraysEqual(getConfigListValues(section_id, key), normalized)) {
+    return;
+  }
+  if (normalized.length) {
+    uci.set(FORKOP_UCI_PACKAGE, section_id, key, normalized);
+  } else {
+    uci.unset(FORKOP_UCI_PACKAGE, section_id, key);
+  }
+}
+
+// src/forkop/cbi/choices.ts
+function keepUnavailableSectionChoice(option2, storedValue) {
+  const value = `${storedValue || ""}`.trim();
+  if (!value || (option2.keylist || []).includes(value)) {
+    option2.unavailableChoice = "";
+    return;
+  }
+  const target2 = (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).find(
+    (section2) => getUciSectionName(section2) === value
+  );
+  option2.unavailableChoice = value;
+  option2.value(
+    value,
+    _("%s (section is unavailable)").format(
+      target2 ? getUciSectionLabel(target2) : value
+    )
+  );
+}
+function validateSectionChoice(option2, value, ownSection) {
+  const section2 = `${value || ""}`.trim();
+  if (!section2) {
+    return message.required();
+  }
+  if (section2 === ownSection) {
+    return message.sectionSelf();
+  }
+  return option2.unavailableChoice && section2 === option2.unavailableChoice ? message.sectionUnavailable() : true;
+}
+function refreshOptionChoices(option2, choices) {
+  delete option2.keylist;
+  delete option2.vallist;
+  (choices || []).forEach((choice) => {
+    if (typeof choice === "object") {
+      option2.value(choice.value, choice.label);
+    } else {
+      option2.value(choice);
+    }
+  });
+}
+
+// src/helpers/trustTunnelLink.ts
+var FORMAT_VERSION = 1;
+var HTTP3 = 2;
+var FIELD = {
+  version: 0,
+  hostname: 1,
+  address: 2,
+  customSni: 3,
+  username: 5,
+  password: 6,
+  skipVerification: 7,
+  certificate: 8,
+  upstreamProtocol: 9,
+  name: 12
+};
+function writeVarint(value) {
+  if (value < 64) return [value];
+  if (value < 16384) return [64 | value >> 8, value & 255];
+  return [
+    128 | value >>> 24 & 63,
+    value >>> 16 & 255,
+    value >>> 8 & 255,
+    value & 255
+  ];
+}
+function readVarint(bytes, offset) {
+  if (offset >= bytes.length) {
+    return null;
+  }
+  const length = 1 << (bytes[offset] >> 6);
+  if (offset + length > bytes.length) {
+    return null;
+  }
+  let value = bytes[offset] & 63;
+  for (let index = 1; index < length; index++) {
+    value = value * 256 + bytes[offset + index];
+  }
+  return { value, next: offset + length };
+}
+function field(tag, value) {
+  return [
+    ...writeVarint(tag),
+    ...writeVarint(value.length),
+    ...Array.from(value)
+  ];
+}
+function text(value) {
+  return new TextEncoder().encode(value);
+}
+function encodeTrustTunnelLink(link) {
+  const payload = [
+    ...field(FIELD.version, writeVarint(FORMAT_VERSION)),
+    ...field(FIELD.hostname, text(link.hostname)),
+    ...field(FIELD.username, text(link.username)),
+    ...field(FIELD.password, text(link.password)),
+    ...field(FIELD.address, text(link.address)),
+    ...link.customSni ? field(FIELD.customSni, text(link.customSni)) : [],
+    ...link.skipVerification ? field(FIELD.skipVerification, [1]) : [],
+    ...link.certificate ? field(FIELD.certificate, link.certificate) : [],
+    ...link.http3 ? field(FIELD.upstreamProtocol, writeVarint(HTTP3)) : [],
+    ...link.name ? field(FIELD.name, text(link.name)) : []
+  ];
+  const encoded = btoa(String.fromCharCode(...payload)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `tt://?${encoded}`;
+}
+function trustTunnelLinkName(source) {
+  const encoded = source.replace(/^\?/, "").replace(/-/g, "+").replace(/_/g, "/");
+  let payload;
+  try {
+    payload = Uint8Array.from(
+      atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=")),
+      (character) => character.charCodeAt(0)
+    );
+  } catch {
+    return "";
+  }
+  let name = "";
+  for (let offset = 0; offset < payload.length; ) {
+    const tag = readVarint(payload, offset);
+    const size = tag && readVarint(payload, tag.next);
+    if (!size || size.next + size.value > payload.length) {
+      return "";
+    }
+    if (tag.value === FIELD.name) {
+      name = new TextDecoder().decode(
+        payload.subarray(size.next, size.next + size.value)
+      );
+    }
+    offset = size.next + size.value;
+  }
+  return name;
+}
+
+// src/helpers/getProxyUrlName.ts
+function getProxyUrlName(url) {
+  const link = `${url ?? ""}`;
+  const scheme = link.includes("://") ? link.slice(0, link.indexOf("://")).toLowerCase() : "";
+  if (scheme === "vmess") {
+    const name = vmessName(link.slice("vmess://".length));
+    if (name) {
+      return name;
+    }
+  }
+  const marker = link.indexOf("#");
+  if (marker >= 0) {
+    return percentDecode(link.slice(marker + 1));
+  }
+  return scheme === "tt" ? trustTunnelLinkName(link.slice("tt://".length)) : "";
+}
+function vmessName(source) {
+  let payload = source;
+  if (!payload.startsWith("{")) {
+    const encoded = payload.split(/[@?#]/, 1)[0].replace(/-/g, "+").replace(/_/g, "/");
+    try {
+      payload = new TextDecoder().decode(
+        Uint8Array.from(
+          atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=")),
+          (character) => character.charCodeAt(0)
+        )
+      );
+    } catch {
+      return "";
+    }
+  }
+  try {
+    const name = JSON.parse(payload)?.ps;
+    return name ? `${name}` : "";
+  } catch {
+    return "";
+  }
+}
+function percentDecode(value) {
+  const bytes = [];
+  const encoder = new TextEncoder();
+  for (let i = 0; i < value.length; ) {
+    const hex2 = value.slice(i + 1, i + 3);
+    if (value[i] === "%" && /^[0-9A-Fa-f]{2}$/.test(hex2)) {
+      bytes.push(parseInt(hex2, 16));
+      i += 3;
+      continue;
+    }
+    const character = String.fromCodePoint(value.codePointAt(i));
+    bytes.push(...encoder.encode(character));
+    i += character.length;
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+// src/validators/validateOutboundJson.ts
+function validateOutboundJson(value, usedTags = []) {
+  const normalized = `${value || ""}`.trim();
+  if (!normalized.length) {
+    return message.required();
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(normalized);
+  } catch {
+    return message.invalidJson();
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return message.invalidJson();
+  }
+  const tag = parsed.tag;
+  if (typeof tag !== "string" || !tag.trim()) {
+    return message.noTag();
+  }
+  return usedTags.some((usedTag) => `${usedTag || ""}`.trim() === tag.trim()) ? message.nameTaken() : true;
+}
+
+// src/forkop/tabs/sections/outboundJson.ts
+function parseOutboundJsonObject(value) {
+  try {
+    const parsed = JSON.parse(`${value || ""}`);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch (_error) {
+    return null;
+  }
+}
+function outboundJsonDisplayTag(value) {
+  const parsed = parseOutboundJsonObject(value);
+  const tag = parsed && typeof parsed.tag === "string" ? parsed.tag.trim() : "";
+  return tag || "";
+}
+function outboundJsonListItemLabel(value) {
+  return textE(
+    "span",
+    { class: "fkp-dynlist-label" },
+    outboundJsonDisplayTag(value) || _("JSON outbound")
+  );
+}
+var JSON_OUTBOUND_PLACEHOLDER = [
+  "{",
+  '  "type": "socks",',
+  '  "tag": "my-outbound",',
+  '  "server": "127.0.0.1",',
+  '  "server_port": 1080',
+  "}"
+].join("\n");
+function showOutboundJsonSettingsModal(section_id, itemValue, _option, widget, itemNode, context = {}) {
+  const data = {
+    settings: {
+      outbound_json: `${itemValue || ""}`
+    }
+  };
+  const map = new form.JSONMap(data);
+  const itemSection = map.section(form.NamedSection, "settings");
+  itemSection.anonymous = true;
+  itemSection.addremove = false;
+  const jsonOption = itemSection.option(
+    form.TextValue,
+    "outbound_json",
+    _("JSON outbound")
+  );
+  jsonOption.placeholder = JSON_OUTBOUND_PLACEHOLDER;
+  jsonOption.rows = 12;
+  jsonOption.wrap = "soft";
+  jsonOption.textarea = true;
+  jsonOption.modalonly = true;
+  jsonOption.validate = function(_itemId, value) {
+    const usedTags = widget && widget.node ? Array.from(widget.node.querySelectorAll(".item")).filter((item) => item !== itemNode).map(
+      (item) => outboundJsonDisplayTag(dynamicListItemCurrentValue(item, ""))
+    ).filter(Boolean) : [];
+    const validation = validateOutboundJson(`${value || ""}`, usedTags);
+    return validation === true ? validateSectionChildName(
+      section_id,
+      "json",
+      outboundJsonDisplayTag(value)
+    ) : validation;
+  };
+  configureTextareaOption(jsonOption);
+  const tag = context.adding ? "" : outboundJsonDisplayTag(itemValue);
+  return renderStackedJsonSettingsModal(
+    tag ? _("JSON outbound: %s").format(tag) : _("JSON outbound"),
+    map,
+    (settings) => {
+      const value = `${settings.outbound_json || ""}`.trim();
+      if (context.adding) {
+        addDynamicListItem(widget, value);
+        return;
+      }
+      setDynamicListItemValue(itemNode, value);
+      updateDynamicListItemLabel(itemNode, outboundJsonDisplayTag(value));
+      if (widget && widget.node) {
+        widget.dispatchCbiDynlistChange(widget.node, value);
+      }
+    },
+    { singleField: true }
+  );
+}
+function validateOutboundJsonItemsBeforeSave(_section_id, values) {
+  const items = Array.isArray(values) ? values : values ? [values] : [];
+  const tags = [];
+  for (const value of items) {
+    const validation = validateOutboundJson(`${value || ""}`, tags);
+    if (validation !== true) {
+      return message.item(outboundJsonDisplayTag(value), validation);
+    }
+    const tag = outboundJsonDisplayTag(value);
+    tags.push(tag);
+  }
+  return true;
+}
+
+// src/forkop/tabs/sections/constants.ts
+var RULE_SET_ITEM_SETTINGS_KEY = "rule_set_settings";
+var ROUTING_ACTIONS = ["connection", "bypass", "block"];
+var JSON_ENDPOINT_PLACEHOLDER = [
+  "{",
+  '  "type": "wireguard",',
+  '  "tag": "my-endpoint",',
+  '  "address": ["10.0.0.2/32"],',
+  '  "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="',
+  "}"
+].join("\n");
+var CONNECTION_OUTBOUND_SOURCES = [
+  "connection_link",
+  "subscription_url",
+  "interfaces",
+  "tunnels",
+  "outbound_jsons"
+];
+
+// src/forkop/tabs/sections/references.ts
+function missingConnectionOutbound(modalMap, section_id) {
+  const action = modalOptionFormValue(modalMap, section_id, "action");
+  if (action !== "connection") {
+    return false;
+  }
+  return !CONNECTION_OUTBOUND_SOURCES.some(
+    (optionName) => normalizeDynamicListItems(
+      modalOptionFormValue(modalMap, section_id, optionName)
+    ).length > 0
+  );
+}
+function missingDnsMatcher(modalMap, section_id) {
+  if (modalOptionFormValue(modalMap, section_id, "action") !== "dns") {
+    return false;
+  }
+  const value = (name) => modalOptionFormValue(modalMap, section_id, name);
+  return !parseCommentAwareListTokens(value("_dns_destinations")).length && !["community_lists", "_dns_rule_set", "fully_routed_ips"].some(
+    (name) => normalizeDynamicListItems(value(name)).length > 0
+  );
+}
+function isDetourTargetSection(section2, currentSectionId) {
+  const sectionName = getUciSectionName(section2);
+  const action = section2 && section2.action || "";
+  return !!sectionName && sectionName !== currentSectionId && section2.enabled !== "0" && DETOUR_TARGET_ACTIONS.includes(action);
+}
+function getOutboundDetourTargetSections(currentSectionId) {
+  return (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).filter(
+    (section2) => isDetourTargetSection(section2, currentSectionId)
+  );
+}
+function refreshOutboundDetourSectionOptionValues(option2, sectionId) {
+  option2.keylist = [];
+  option2.vallist = [];
+  getOutboundDetourTargetSections(sectionId).forEach((targetSection) => {
+    option2.value(
+      getUciSectionName(targetSection),
+      getUciSectionLabel(targetSection)
+    );
+  });
+}
+function tailscaleDetourSectionValue(detour, currentSectionId) {
+  const wanted = `${detour || ""}`.trim();
+  if (!wanted) {
+    return "";
+  }
+  const target2 = getOutboundDetourTargetSections(currentSectionId).find(
+    (section2) => getUciSectionLabel(section2) === wanted
+  );
+  return target2 ? getUciSectionName(target2) : wanted;
+}
+function tailscaleDetourTag(sectionId) {
+  sectionId = `${sectionId || ""}`.trim();
+  if (!sectionId) {
+    return "";
+  }
+  const target2 = (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).find(
+    (section2) => getUciSectionName(section2) === sectionId
+  );
+  return target2 ? getUciSectionLabel(target2) : sectionId;
+}
+function refreshDnsDetourSectionOptionValues(option2, sectionId) {
+  option2.keylist = [];
+  option2.vallist = [];
+  (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).filter((section2) => isDetourTargetSection(section2, sectionId)).forEach((targetSection) => {
+    option2.value(
+      getUciSectionName(targetSection),
+      getUciSectionLabel(targetSection)
+    );
+  });
+}
+function dependsOnRoutingAction(option2) {
+  ROUTING_ACTIONS.forEach((action) => option2.depends("action", action));
+  return option2;
+}
+function dependsOnRuleConditions(option2) {
+  const routingConditions = [
+    "destinations",
+    "community_lists",
+    "rule_set",
+    "ports"
+  ];
+  ROUTING_ACTIONS.forEach(
+    (action) => routingConditions.forEach(
+      (condition) => option2.depends({ action, [condition]: /\S/ })
+    )
+  );
+  ["_dns_destinations", "community_lists", "rule_set", "_dns_rule_set"].forEach(
+    (condition) => option2.depends({ action: "dns", [condition]: /\S/ })
+  );
+  return option2;
+}
+function subscriptionDownloadTargetChoices(section_id) {
+  return (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).filter((section2) => isDetourTargetSection(section2, section_id)).map((section2) => ({
+    value: getUciSectionName(section2),
+    label: getUciSectionLabel(section2)
+  }));
+}
+
+// src/helpers/pem.ts
+var BEGIN = /^-----BEGIN ([A-Za-z0-9 #-]+)-----$/;
+function pemBlocks(text8) {
+  const blocks = [];
+  let current = null;
+  for (const raw of `${text8 || ""}`.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!current) {
+      const begin = BEGIN.exec(line);
+      if (begin) current = { label: begin[1], body: "", headers: [] };
+      continue;
+    }
+    if (line === `-----END ${current.label}-----`) {
+      blocks.push(current);
+      current = null;
+    } else if (/^[A-Za-z-]+:/.test(line)) {
+      current.headers.push(line);
+    } else {
+      current.body += line;
+    }
+  }
+  return blocks;
+}
+function decodeBase64(body) {
+  const text8 = `${body || ""}`.replace(/\s+/g, "");
+  if (!text8 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text8) || text8.length % 4 !== 0) {
+    return null;
+  }
+  try {
+    const binary = atob(text8);
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  } catch (_error) {
+    return null;
+  }
+}
+function readTlv(bytes, offset, limit) {
+  if (offset + 2 > limit) return null;
+  const tag = bytes[offset];
+  let length = bytes[offset + 1];
+  let start = offset + 2;
+  if (length & 128) {
+    const count = length & 127;
+    if (count === 0 || count > 4 || start + count > limit) return null;
+    length = 0;
+    for (let i = 0; i < count; i += 1) length = length * 256 + bytes[start + i];
+    start += count;
+  }
+  const end = start + length;
+  return end <= limit ? { tag, start, end } : null;
+}
+function children(bytes, parent) {
+  const result = [];
+  for (let offset = parent.start; offset < parent.end; ) {
+    const item = readTlv(bytes, offset, parent.end);
+    if (!item) return [];
+    result.push(item);
+    offset = item.end;
+  }
+  return result;
+}
+function signedFields(der) {
+  const certificate = readTlv(der, 0, der.length);
+  if (!certificate || certificate.tag !== 48 || certificate.end !== der.length) {
+    return null;
+  }
+  const signed = children(der, certificate)[0];
+  return signed && signed.tag === 48 ? children(der, signed) : null;
+}
+function isCertificate(der) {
+  const fields = signedFields(der);
+  if (!fields) return false;
+  const base = fields[0]?.tag === 160 ? 1 : 0;
+  return fields[base]?.tag === 2 && [1, 2, 3, 4].every((index) => fields[base + index]?.tag === 48);
+}
+function hex(bytes) {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    ""
+  );
+}
+function extensionValue(der, oid) {
+  const extensions = (signedFields(der) || []).find(
+    (field2) => field2.tag === 163
+  );
+  const list3 = extensions && children(der, extensions)[0];
+  for (const extension of list3 ? children(der, list3) : []) {
+    const parts = children(der, extension);
+    const value = parts[parts.length - 1];
+    if (parts[0]?.tag === 6 && hex(der.subarray(parts[0].start, parts[0].end)) === oid && value?.tag === 4) {
+      return readTlv(der, value.start, value.end);
+    }
+  }
+  return null;
+}
+function certificateDnsName(der) {
+  const names = extensionValue(der, "551d11");
+  const name = names && children(der, names).find((item) => item.tag === 130);
+  return name ? String.fromCharCode(...der.subarray(name.start, name.end)) : "";
+}
+function certificateCanSignItself(der) {
+  const usage = extensionValue(der, "551d0f");
+  if (!usage) return true;
+  return usage.tag === 3 && usage.end - usage.start > 1 && (der[usage.start + 1] & 4) !== 0;
+}
+
+// src/helpers/material.ts
+var PRIVATE_KEY_LABELS = ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"];
+function isRouterPath(value) {
+  return /^\/[^\n]*$/.test(value.trim());
+}
+function splitCertificateAndKey(text8) {
+  const blocks = Array.from(
+    `${text8 || ""}`.matchAll(
+      /-----BEGIN ([A-Z0-9 ]+)-----[\s\S]*?-----END \1-----/g
+    )
+  );
+  const certificates = blocks.filter((block) => block[1] === "CERTIFICATE").map((block) => block[0].replace(/\r/g, ""));
+  const keys = blocks.filter(
+    (block) => [...PRIVATE_KEY_LABELS, "ENCRYPTED PRIVATE KEY"].includes(block[1])
+  ).map((block) => block[0].replace(/\r/g, ""));
+  return certificates.length && keys.length === 1 ? { certificate: certificates.join("\n"), key: keys[0] } : null;
+}
+function certificatesCheck(text8) {
+  const blocks = pemBlocks(text8).filter(
+    (block) => block.label === "CERTIFICATE"
+  );
+  return blocks.length && blocks.every((block) => {
+    const der = decodeBase64(block.body);
+    return der && isCertificate(der);
+  }) ? true : _("Invalid PEM certificate");
+}
+function isEncrypted(block) {
+  return block.label === "ENCRYPTED PRIVATE KEY" || block.headers.some((header) => /ENCRYPTED/.test(header));
+}
+function isEncryptedKey(value) {
+  return pemBlocks(`${value ?? ""}`).some(isEncrypted);
+}
+function keyCheck(text8, passphrase) {
+  const blocks = pemBlocks(text8);
+  if (!passphrase && blocks.some(isEncrypted)) {
+    return _(
+      "Remove the key passphrase: openssl pkey -in key.pem -out plain.pem"
+    );
+  }
+  const labels = passphrase ? [...PRIVATE_KEY_LABELS, "ENCRYPTED PRIVATE KEY"] : PRIVATE_KEY_LABELS;
+  const keys = blocks.filter((block) => labels.includes(block.label));
+  return keys.length === 1 && decodeBase64(keys[0].body) ? true : _("Invalid PEM private key");
+}
+function staticKeyCheck(text8) {
+  const block = pemBlocks(text8).find(
+    (item) => item.label === "OpenVPN Static key V1"
+  );
+  return block && /^[0-9a-fA-F]{512}$/.test(block.body) ? true : _("Invalid OpenVPN static key");
+}
+function cryptV2Check(text8) {
+  const block = pemBlocks(text8).find(
+    (item) => item.label === "OpenVPN tls-crypt-v2 client key"
+  );
+  return block && decodeBase64(block.body) ? true : _("Invalid tls-crypt-v2 key");
+}
+function checkMaterial(kind, value) {
+  const text8 = `${value ?? ""}`.trim();
+  if (!text8 || isRouterPath(text8)) return true;
+  switch (kind) {
+    case "ca":
+    case "certificate":
+      return certificatesCheck(text8);
+    case "key":
+    case "passphrase-key":
+      return keyCheck(text8, kind === "passphrase-key");
+    case "static":
+      return staticKeyCheck(text8);
+    default:
+      return cryptV2Check(text8);
+  }
+}
+
+// src/helpers/parseOpenVPNConfig.ts
+var OPENVPN_DEFAULT_PORT = 1194;
+var OPENVPN_DEFAULT_DATA_CIPHERS = [
+  "AES-256-GCM",
+  "AES-128-GCM",
+  "CHACHA20-POLY1305"
+];
+var IGNORED = /* @__PURE__ */ new Set([
+  "auth-nocache",
+  "block-ipv6",
+  "block-outside-dns",
+  "cd",
+  "chroot",
+  "client",
+  "client-nat",
+  "connect-retry",
+  "connect-retry-max",
+  "connect-timeout",
+  "daemon",
+  "dev-node",
+  "dev-type",
+  "dhcp-option",
+  "disable-dco",
+  "down",
+  "down-pre",
+  "explicit-exit-notify",
+  "fast-io",
+  "float",
+  "group",
+  "hand-window",
+  "http-proxy-retry",
+  "ifconfig-nowarn",
+  "ignore-unknown-option",
+  "inactive",
+  "ip-win32",
+  "ipchange",
+  "key-method",
+  "link-mtu",
+  "local",
+  "log",
+  "log-append",
+  "lport",
+  "machine-readable-output",
+  "management",
+  "management-hold",
+  "management-query-passwords",
+  "mark",
+  "mute",
+  "mute-replay-warnings",
+  "ncp-disable",
+  "nobind",
+  "persist-key",
+  "persist-local-ip",
+  "persist-remote-ip",
+  "persist-tun",
+  "ping-timer-rem",
+  "providers",
+  "pull",
+  "pull-filter",
+  "push-peer-info",
+  "rcvbuf",
+  "redirect-gateway",
+  "redirect-private",
+  "register-dns",
+  "remap-usr1",
+  "resolv-retry",
+  "route",
+  "route-delay",
+  "route-gateway",
+  "route-ipv6",
+  "route-method",
+  "route-metric",
+  "route-noexec",
+  "route-nopull",
+  "route-pre-down",
+  "route-up",
+  "script-security",
+  "server-poll-timeout",
+  "setenv",
+  "setenv-opt",
+  "single-session",
+  "sndbuf",
+  "status",
+  "status-version",
+  "tls-client",
+  "tls-exit",
+  "tls-timeout",
+  "topology",
+  "tran-window",
+  "tun-ipv6",
+  "tun-mtu-extra",
+  "txqueuelen",
+  "up",
+  "up-delay",
+  "up-restart",
+  "user",
+  "verb",
+  "windows-driver",
+  "writepid"
+]);
+var SKIPPED = /* @__PURE__ */ new Set([
+  "auth-retry",
+  "crl-verify",
+  "http-proxy",
+  "http-proxy-option",
+  "remote-cert-ku",
+  "reneg-bytes",
+  "reneg-pkts",
+  "replay-window",
+  "socks-proxy",
+  "static-challenge",
+  "tls-ciphersuites",
+  "tls-groups",
+  "tls-version-max",
+  "verify-hash"
+]);
+var SERVER_DIRECTIVES = /* @__PURE__ */ new Set([
+  "mode",
+  "server",
+  "server-bridge",
+  "tls-server",
+  "dh",
+  "client-config-dir",
+  "ifconfig-pool"
+]);
+var OS_KEY_DIRECTIVES = /* @__PURE__ */ new Set([
+  "cryptoapicert",
+  "pkcs11-id",
+  "pkcs11-providers",
+  "management-external-key",
+  "management-external-cert"
+]);
+var ImportError = class extends Error {
+};
+function fail(message2) {
+  throw new ImportError(message2);
+}
+function tokenize(line) {
+  const tokens = [];
+  let token = "";
+  let quote = "";
+  let active = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quote) {
+      if (char === quote) quote = "";
+      else if (char === "\\" && quote === '"' && i + 1 < line.length) {
+        i += 1;
+        token += line[i];
+      } else token += char;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      if (active) tokens.push(token);
+      token = "";
+      active = false;
+      continue;
+    }
+    if (!active && (char === "#" || char === ";")) break;
+    active = true;
+    if (char === '"' || char === "'") quote = char;
+    else if (char === "\\" && i + 1 < line.length) {
+      i += 1;
+      token += line[i];
+    } else token += char;
+  }
+  if (active) tokens.push(token);
+  return tokens;
+}
+function readDirectives(lines3, closing) {
+  const directives = [];
+  while (lines3.length) {
+    const line = lines3.shift();
+    const trimmed3 = line.trim();
+    if (closing && trimmed3.toLowerCase() === `</${closing}>`) return directives;
+    const open = /^<([A-Za-z0-9-]+)>$/.exec(trimmed3);
+    if (!open) {
+      const tokens = tokenize(line);
+      if (tokens.length) {
+        directives.push({
+          name: tokens[0].replace(/^--/, "").toLowerCase(),
+          args: tokens.slice(1)
+        });
+      }
+      continue;
+    }
+    const name = open[1].toLowerCase();
+    if (name === "connection") {
+      directives.push({
+        name,
+        args: [],
+        children: readDirectives(lines3, name)
+      });
+      continue;
+    }
+    const content = [];
+    let closed = false;
+    while (lines3.length) {
+      const inner = lines3.shift();
+      if (inner.trim().toLowerCase() === `</${name}>`) {
+        closed = true;
+        break;
+      }
+      content.push(inner);
+    }
+    if (!closed) fail(_("The <%s> block is not closed").format(open[1]));
+    directives.push({ name, args: [], inline: content.join("\n").trim() });
+  }
+  if (closing) fail(_("The <%s> block is not closed").format(closing));
+  return directives;
+}
+function basename(path) {
+  return path.split(/[\\/]/).pop().toLowerCase();
+}
+function isInlineReference(value) {
+  return /^\[\[?inline\]?\]$/i.test(`${value || ""}`);
+}
+function lines(value) {
+  return value.split(/\r?\n/).map((line) => line.trimEnd());
+}
+function number(value, directive) {
+  if (!/^\d+$/.test(`${value ?? ""}`)) {
+    fail(_("%s: needs a whole number").format(directive));
+  }
+  return Number(value);
+}
+function port(value, directive) {
+  const result = number(value, directive);
+  if (result < 1 || result > 65535) {
+    fail(_("%s: invalid port %s").format(directive, value));
+  }
+  return result;
+}
+function transport(value, directive) {
+  const proto = `${value || ""}`.toLowerCase();
+  if (/^udp[46]?$/.test(proto)) return "udp";
+  if (/^tcp[46]?(-client)?$/.test(proto)) return "tcp";
+  if (/^tcp[46]?-server$/.test(proto)) {
+    fail(_("This is a server configuration, not a client profile"));
+  }
+  return fail(_("%s: unsupported protocol %s").format(directive, value));
+}
+function cipherName(value) {
+  return `${value || ""}`.toUpperCase();
+}
+function digestName(value) {
+  const name = `${value || ""}`.toUpperCase().replace(/^SHA-/, "SHA");
+  return name === "RMD160" ? "RIPEMD160" : name;
+}
+function netmaskLength(mask) {
+  const parts = `${mask || ""}`.split(".");
+  if (parts.length !== 4 || parts.some((part2) => !/^\d{1,3}$/.test(part2))) {
+    return -1;
+  }
+  const bits = parts.map((part2) => Number(part2).toString(2).padStart(8, "0")).join("");
+  return /^1*0*$/.test(bits) && bits.length === 32 ? bits.indexOf("0") : -1;
+}
+function looksLikeOpenVPNConfig(input) {
+  return /^\s*(client|remote|dev|proto|tls-client|<ca>|<connection>)(\s|$)/im.test(
+    `${input || ""}`
+  );
+}
+function material(state, directive, kind) {
+  let content = directive.inline;
+  if (content == null) {
+    const reference = directive.args[0];
+    if (!reference || isInlineReference(reference)) {
+      content = state.blocks.get(directive.name);
+      if (content == null) {
+        fail(_("%s is empty").format(directive.name));
+      }
+    } else {
+      content = state.files[basename(reference)];
+      if (content == null) {
+        fail(
+          _("Missing file %s: select it together with the profile").format(
+            basename(reference)
+          )
+        );
+      }
+    }
+  }
+  const check = checkMaterial(kind, content.trim());
+  if (check !== true) fail(`${directive.name}: ${check}`);
+  return content.trim();
+}
+function inlineDirection(directive) {
+  const value = directive.args[1];
+  return directive.inline == null && value != null ? value : "";
+}
+function addRemote(state, directive, network2) {
+  const [server2, remotePort, proto] = directive.args;
+  if (!server2) fail(_("remote: no server"));
+  if (remotePort != null) port(remotePort, "remote");
+  state.remotes.push({
+    server: server2,
+    port: remotePort || "",
+    network: proto ? transport(proto, "remote") : network2
+  });
+}
+function readConnection(state, directive) {
+  const before = state.remotes.length;
+  let network2 = "";
+  let connectionPort = "";
+  for (const child of directive.children || []) {
+    if (child.name === "proto") network2 = transport(child.args[0], "proto");
+    else if (child.name === "port" || child.name === "rport") {
+      port(child.args[0], child.name);
+      connectionPort = child.args[0];
+    } else if (child.name === "remote") addRemote(state, child, "");
+  }
+  state.remotes.slice(before).forEach((remote) => {
+    remote.port || (remote.port = connectionPort);
+    remote.network || (remote.network = network2);
+  });
+}
+function readCompression(state, directive) {
+  const { endpoint } = state;
+  delete endpoint.compression;
+  delete endpoint.compression_lzo;
+  if (directive.name === "comp-lzo") {
+    const mode = `${directive.args[0] || "adaptive"}`.toLowerCase();
+    if (!["yes", "no", "adaptive"].includes(mode)) {
+      fail(_("comp-lzo: unsupported mode %s").format(directive.args[0]));
+    }
+    endpoint.compression_lzo = mode;
+    return;
+  }
+  const algorithm = `${directive.args[0] || "stub"}`.toLowerCase();
+  if (algorithm === "lzo") endpoint.compression_lzo = "yes";
+  else if (["lz4", "lz4-v2", "stub", "stub-v2"].includes(algorithm)) {
+    endpoint.compression = algorithm;
+  } else if (algorithm !== "migrate") {
+    fail(_("compress: unsupported algorithm %s").format(directive.args[0]));
+  }
+}
+function readDirective(state, directive) {
+  const { name, args } = directive;
+  const { endpoint, tls } = state;
+  if (IGNORED.has(name)) return;
+  if (SKIPPED.has(name)) {
+    state.skipped.add(name);
+    return;
+  }
+  if (SERVER_DIRECTIVES.has(name)) {
+    fail(_("This is a server configuration, not a client profile"));
+  }
+  if (OS_KEY_DIRECTIVES.has(name)) {
+    fail(_("The key is kept by the system or a token and cannot be exported"));
+  }
+  switch (name) {
+    case "dev":
+      if (/^tap/i.test(args[0] || "")) {
+        fail(_("TAP (layer 2) is not supported, only TUN"));
+      }
+      return;
+    case "proto":
+      state.network = transport(args[0], name);
+      return;
+    case "port":
+    case "rport":
+      port(args[0], name);
+      state.port = args[0];
+      return;
+    case "remote":
+      addRemote(state, directive, "");
+      return;
+    case "connection":
+      readConnection(state, directive);
+      return;
+    case "remote-random":
+      endpoint.remote_random = true;
+      return;
+    case "ca":
+      tls.certificate = lines(material(state, directive, "ca"));
+      return;
+    case "cert":
+      tls.client_certificate = lines(material(state, directive, "certificate"));
+      return;
+    case "extra-certs":
+      tls.extra_certificates = lines(material(state, directive, "certificate"));
+      return;
+    case "key":
+      tls.client_key = lines(material(state, directive, "key"));
+      return;
+    case "pkcs12":
+      fail(
+        _(
+          "PKCS#12 is not supported: export the certificate and the key as PEM"
+        )
+      );
+      return;
+    case "askpass":
+      fail(
+        _("Remove the key passphrase: openssl pkey -in key.pem -out plain.pem")
+      );
+      return;
+    case "tls-auth":
+      state.wrap = {
+        type: "tls_auth",
+        key: lines(material(state, directive, "static"))
+      };
+      state.wrapDirection = inlineDirection(directive);
+      return;
+    case "tls-crypt":
+      state.wrap = {
+        type: "tls_crypt",
+        key: lines(material(state, directive, "static"))
+      };
+      return;
+    case "tls-crypt-v2":
+      state.wrap = {
+        type: "tls_crypt_v2",
+        key: lines(material(state, directive, "crypt-v2"))
+      };
+      return;
+    case "secret":
+      state.staticKey = material(state, directive, "static");
+      state.staticDirection = inlineDirection(directive);
+      return;
+    case "key-direction":
+      state.keyDirection = args[0] || "";
+      return;
+    case "auth-user-pass":
+      state.login = directive;
+      return;
+    case "verify-x509-name": {
+      if (!args[0]) fail(_("verify-x509-name: no name"));
+      const type = `${args[1] || "subject"}`.toLowerCase();
+      if (!["subject", "name", "name-prefix"].includes(type)) {
+        fail(_("verify-x509-name: unsupported type %s").format(args[1]));
+      }
+      tls.server_name = args[0];
+      tls.server_name_type = type;
+      return;
+    }
+    case "remote-cert-tls":
+      state.remoteCertTls = `${args[0] || ""}`.toLowerCase();
+      return;
+    case "remote-cert-eku":
+      if (/^(TLS Web Server Authentication|serverAuth|1\.3\.6\.1\.5\.5\.7\.3\.1)$/i.test(
+        args.join(" ")
+      )) {
+        state.remoteCertTls = "server";
+      } else {
+        state.skipped.add(name);
+      }
+      return;
+    case "ns-cert-type":
+      state.nsCertType = `${args[0] || ""}`.toLowerCase();
+      return;
+    case "peer-fingerprint": {
+      const fingerprints = `${directive.inline ?? args.join(" ")}`.split(/[\s,;]+/).filter(Boolean).map((value) => value.replace(/:/g, "").toLowerCase());
+      if (!fingerprints.length || fingerprints.some((value) => !/^[0-9a-f]{64}$/.test(value))) {
+        fail(_("peer-fingerprint: SHA-256 only"));
+      }
+      tls.peer_fingerprint = fingerprints;
+      return;
+    }
+    case "tls-version-min":
+      tls.version_min = args[0];
+      return;
+    case "tls-cert-profile":
+      tls.certificate_profile = `${args[0] || ""}`.toLowerCase();
+      return;
+    case "tls-cipher":
+      tls.cipher = args[0];
+      return;
+    case "cipher":
+      state.cipher = cipherName(args[0]);
+      return;
+    case "data-ciphers":
+    case "ncp-ciphers":
+      state.dataCiphers = `${args[0] || ""}`.split(":").filter(Boolean).map(cipherName);
+      return;
+    case "data-ciphers-fallback":
+      state.fallback = cipherName(args[0]);
+      return;
+    case "auth":
+      endpoint.auth = digestName(args[0]);
+      return;
+    case "comp-lzo":
+    case "compress":
+      readCompression(state, directive);
+      return;
+    case "allow-compression":
+      endpoint.allow_compression = `${args[0] || ""}`.toLowerCase();
+      return;
+    case "tun-mtu":
+      endpoint.mtu = number(args[0], name);
+      return;
+    case "fragment":
+      endpoint.fragment = number(args[0], name);
+      return;
+    case "mssfix":
+      if (args[0] != null) {
+        const value = number(args[0], name);
+        if (value === 0) endpoint.mss_fix_disabled = true;
+        else endpoint.mss_fix = value;
+      }
+      return;
+    case "ping":
+      endpoint.ping_interval = number(args[0], name);
+      return;
+    case "ping-restart":
+      endpoint.ping_restart = number(args[0], name);
+      return;
+    case "keepalive":
+      endpoint.ping_interval = number(args[0], name);
+      endpoint.ping_restart = number(args[1], name);
+      return;
+    case "reneg-sec":
+      endpoint.renegotiate_interval = number(args[0], name);
+      return;
+    case "ifconfig": {
+      const length = netmaskLength(args[1]);
+      if (!args[0] || !args[1]) fail(_("ifconfig: needs two addresses"));
+      if (length >= 0 && length < 31) {
+        state.addresses.push(`${args[0]}/${length}`);
+      } else {
+        state.addresses.push(`${args[0]}/32`);
+        state.peerAddress = args[1];
+      }
+      return;
+    }
+    case "ifconfig-ipv6":
+      if (!args[0]) fail(_("ifconfig-ipv6: needs an address"));
+      state.addresses.push(args[0].includes("/") ? args[0] : `${args[0]}/128`);
+      state.peerAddress6 = args[1] || "";
+      return;
+    default:
+      state.skipped.add(name);
+      return;
+  }
+}
+function seconds(value) {
+  return `${value}s`;
+}
+function finishServers(state) {
+  const { endpoint } = state;
+  const networks = state.remotes.map(
+    (remote) => remote.network || state.network
+  );
+  endpoint.network = networks[0];
+  const servers2 = state.remotes.map((remote, index) => {
+    const entry = {
+      server: remote.server,
+      server_port: port(remote.port || state.port, "remote")
+    };
+    if (networks[index] !== networks[0]) entry.network = networks[index];
+    return entry;
+  });
+  if (servers2.length === 1) Object.assign(endpoint, servers2[0]);
+  else endpoint.servers = servers2;
+  if (networks[0] === "tcp") delete endpoint.fragment;
+}
+function finishTimers(state) {
+  const { endpoint } = state;
+  if (endpoint.ping_interval != null) {
+    endpoint.ping_interval = seconds(endpoint.ping_interval);
+  }
+  if (endpoint.ping_restart === 0) {
+    delete endpoint.ping_restart;
+    endpoint.ping_restart_disabled = true;
+  } else if (endpoint.ping_restart != null) {
+    endpoint.ping_restart = seconds(endpoint.ping_restart);
+  }
+  if (endpoint.renegotiate_interval === 0) {
+    delete endpoint.renegotiate_interval;
+    endpoint.renegotiate_disabled = true;
+  } else if (endpoint.renegotiate_interval != null) {
+    endpoint.renegotiate_interval = seconds(endpoint.renegotiate_interval);
+  }
+}
+function keyDirectionName(value) {
+  return value === "0" ? "server" : value === "1" ? "client" : "";
+}
+function finishStaticKey(state) {
+  const { endpoint } = state;
+  endpoint.mode = "static_key";
+  endpoint.static_key = lines(state.staticKey);
+  const direction = keyDirectionName(
+    state.staticDirection || state.keyDirection
+  );
+  if (direction) endpoint.key_direction = direction;
+  endpoint.cipher = state.cipher || "BF-CBC";
+  if (/-(GCM|POLY1305)$/.test(`${endpoint.cipher}`)) {
+    fail(_("A static key profile needs a CBC cipher"));
+  }
+  if (!state.addresses.length) {
+    fail(_("A static key profile needs ifconfig"));
+  }
+  endpoint.address = state.addresses;
+  if (state.peerAddress) endpoint.peer_address = state.peerAddress;
+  if (state.peerAddress6) endpoint.peer_address_ipv6 = state.peerAddress6;
+  for (const key of [
+    "compression",
+    "compression_lzo",
+    "allow_compression",
+    "renegotiate_interval",
+    "renegotiate_disabled"
+  ]) {
+    delete endpoint[key];
+  }
+}
+function finishTls(state) {
+  const { endpoint, tls } = state;
+  if (!tls.certificate && !tls.peer_fingerprint) {
+    fail(_("No CA certificate (ca)"));
+  }
+  if (!tls.client_certificate !== !tls.client_key) {
+    fail(
+      tls.client_certificate ? _("cert without key") : _("key without cert")
+    );
+  }
+  if (tls.extra_certificates) {
+    tls.client_certificate = [
+      ...tls.client_certificate || [],
+      ...tls.extra_certificates
+    ];
+    delete tls.extra_certificates;
+  }
+  if (state.wrap) {
+    if (state.wrap.type === "tls_auth") {
+      const direction = keyDirectionName(
+        state.wrapDirection || state.keyDirection
+      );
+      if (direction) state.wrap.direction = direction;
+    }
+    tls.control_wrap = state.wrap;
+  }
+  if (state.remoteCertTls !== "server") {
+    tls.remote_certificate_tls = "none";
+    if (state.nsCertType === "server") tls.ns_certificate_type = "server";
+  }
+  endpoint.tls = tls;
+  const fallback = state.fallback || state.cipher;
+  const ciphers = state.dataCiphers || OPENVPN_DEFAULT_DATA_CIPHERS;
+  if (state.cipher && !ciphers.includes(state.cipher)) {
+    endpoint.data_ciphers = [...ciphers, state.cipher];
+  } else if (state.dataCiphers) {
+    endpoint.data_ciphers = state.dataCiphers;
+  }
+  if (fallback) endpoint.data_ciphers_fallback = fallback;
+  if (!endpoint.allow_compression && (["yes", "adaptive"].includes(`${endpoint.compression_lzo}`) || ["lz4", "lz4-v2"].includes(`${endpoint.compression}`))) {
+    endpoint.allow_compression = "asym";
+  }
+  const login = state.login;
+  if (login) {
+    const reference = login.args[0];
+    const content = login.inline ?? (reference && !isInlineReference(reference) ? state.files[basename(reference)] : state.blocks.get("auth-user-pass"));
+    const [username = "", password = ""] = `${content || ""}`.split(/\r?\n/);
+    if (username) endpoint.username = username;
+    if (password) endpoint.password = password;
+  }
+}
+function buildEndpoint(input, files) {
+  const directives = readDirectives(`${input || ""}`.split(/\r?\n/));
+  const state = {
+    files: Object.fromEntries(
+      Object.entries(files).map(([name, content]) => [basename(name), content])
+    ),
+    blocks: new Map(
+      directives.filter((directive) => directive.inline != null).map((directive) => [directive.name, directive.inline])
+    ),
+    skipped: /* @__PURE__ */ new Set(),
+    endpoint: { type: "openvpn-client" },
+    tls: {},
+    remotes: [],
+    network: "udp",
+    port: `${OPENVPN_DEFAULT_PORT}`,
+    staticKey: "",
+    staticDirection: "",
+    keyDirection: "",
+    wrap: null,
+    wrapDirection: "",
+    cipher: "",
+    dataCiphers: null,
+    fallback: "",
+    remoteCertTls: "",
+    nsCertType: "",
+    login: null,
+    addresses: [],
+    peerAddress: "",
+    peerAddress6: ""
+  };
+  directives.forEach((directive) => readDirective(state, directive));
+  if (!state.remotes.length) {
+    fail(
+      looksLikeOpenVPNConfig(input) ? _("No remote directive") : _("This is not an OpenVPN profile")
+    );
+  }
+  finishServers(state);
+  finishTimers(state);
+  if (state.staticKey) finishStaticKey(state);
+  else finishTls(state);
+  return {
+    endpoint: state.endpoint,
+    login: !state.staticKey && !!state.login,
+    skipped: [...state.skipped].sort()
+  };
+}
+function parseOpenVPNConfig(input, files = {}) {
+  try {
+    return { valid: true, ...buildEndpoint(input, files) };
+  } catch (error) {
+    if (error instanceof ImportError) {
+      return { valid: false, message: error.message };
+    }
+    throw error;
+  }
+}
+
+// src/validators/validateSubnet.ts
+function validateSubnet(value) {
+  const [ip, cidr, extra] = value.split("/");
+  if (!ip || extra !== void 0 || !isIPv4(ip) && !isIPv6(ip)) {
+    return message.invalidIpOrSubnet();
+  }
+  if ((ip === "0.0.0.0" || ip === "::") && cidr == null) {
+    return _("Address %s is not allowed").format(ip);
+  }
+  if (cidr !== void 0) {
+    const maxPrefix = isIPv6(ip) ? 128 : 32;
+    if (!/^(?:0|[1-9]\d*)$/.test(cidr) || Number(cidr) > maxPrefix) {
+      return message.prefixRange(0, maxPrefix);
+    }
+  }
+  return true;
+}
+
+// src/forkop/tabs/sections/tunnels/openvpn.ts
+var DATA_CIPHERS = [
+  "AES-256-GCM",
+  "AES-128-GCM",
+  "CHACHA20-POLY1305",
+  "AES-192-GCM",
+  "AES-256-CBC",
+  "AES-192-CBC",
+  "AES-128-CBC",
+  "CAMELLIA-256-CBC",
+  "CAMELLIA-128-CBC",
+  "BF-CBC",
+  "NONE"
+];
+var STATIC_CIPHERS = DATA_CIPHERS.filter(
+  (cipher) => !/-(GCM|POLY1305)$/.test(cipher)
+);
+var DIGESTS = ["SHA1", "SHA256", "SHA384", "SHA512", "SHA224", "MD5"];
+var COMPRESSIONS = {
+  stub: { compression: "stub" },
+  "stub-v2": { compression: "stub-v2" },
+  lz4: { compression: "lz4", allow_compression: "asym" },
+  "lz4-v2": { compression: "lz4-v2", allow_compression: "asym" },
+  "lzo-no": { compression_lzo: "no" },
+  "lzo-yes": { compression_lzo: "yes", allow_compression: "asym" },
+  "lzo-adaptive": { compression_lzo: "adaptive", allow_compression: "asym" }
+};
+var COMPRESSION_LABELS = {
+  stub: "compress stub",
+  "stub-v2": "compress stub-v2",
+  lz4: "compress lz4",
+  "lz4-v2": "compress lz4-v2",
+  "lzo-no": "comp-lzo no",
+  "lzo-yes": "comp-lzo yes",
+  "lzo-adaptive": "comp-lzo adaptive"
+};
+var MANAGED = [
+  "type",
+  "tag",
+  "mode",
+  "network",
+  "server",
+  "server_port",
+  "servers",
+  "remote_random",
+  "username",
+  "password",
+  "tls",
+  "static_key",
+  "static_key_path",
+  "key_direction",
+  "cipher",
+  "address",
+  "peer_address",
+  "peer_address_ipv6",
+  "data_ciphers",
+  "data_ciphers_fallback",
+  "auth",
+  "compression",
+  "compression_lzo",
+  "allow_compression",
+  "mtu",
+  "fragment",
+  "mss_fix",
+  "mss_fix_disabled",
+  "ping_interval",
+  "ping_restart",
+  "ping_restart_disabled",
+  "renegotiate_interval",
+  "renegotiate_disabled"
+];
+var MANAGED_TLS = [
+  "certificate",
+  "certificate_path",
+  "client_certificate",
+  "client_certificate_path",
+  "client_key",
+  "client_key_path",
+  "control_wrap",
+  "server_name",
+  "server_name_type",
+  "remote_certificate_tls",
+  "ns_certificate_type",
+  "peer_fingerprint",
+  "certificate_profile",
+  "version_min",
+  "cipher"
+];
+var ADVANCED_DEFAULTS = {
+  openvpn_remote_random: "0",
+  openvpn_server_name: "",
+  openvpn_server_name_type: "name",
+  openvpn_verify_purpose: "server",
+  openvpn_peer_fingerprint: [],
+  openvpn_certificate_profile: "",
+  openvpn_tls_version_min: "",
+  openvpn_tls_cipher: "",
+  openvpn_data_ciphers: [],
+  openvpn_data_ciphers_fallback: "",
+  openvpn_auth: "",
+  openvpn_compression: "",
+  openvpn_mtu: "",
+  openvpn_fragment: "",
+  openvpn_mss_fix: "",
+  openvpn_ping_interval: "",
+  openvpn_ping_restart: "",
+  openvpn_renegotiate: ""
+};
+function text2(value) {
+  return `${value ?? ""}`;
+}
+function trimmed(value) {
+  return text2(value).trim();
+}
+function list(value) {
+  return value == null ? [] : Array.isArray(value) ? value.map(text2) : [text2(value)];
+}
+function material2(object, key) {
+  const content = list(object[key]).join("\n").trim();
+  return content || trimmed(object[`${key}_path`]);
+}
+function setMaterial(object, key, value) {
+  const content = trimmed(value);
+  if (!content) return;
+  if (isRouterPath(content)) {
+    object[`${key}_path`] = content;
+  } else {
+    object[key] = content.split(/\r?\n/).map((line) => line.trimEnd());
+  }
+}
+function secondsValue(value) {
+  const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(trimmed(value));
+  if (!match || !trimmed(value)) return trimmed(value);
+  const [, hours = "0", minutes = "0", seconds3 = "0"] = match;
+  return `${Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds3)}`;
+}
+function formatServer(server2, port2, network2) {
+  const host = trimmed(server2);
+  const address = isIPv6(host) ? `[${host}]` : host;
+  const scheme = network2 ? `${network2}://` : "";
+  return `${scheme}${address}:${port2 ?? OPENVPN_DEFAULT_PORT}`;
+}
+function parseOpenVPNServer(value) {
+  let rest = trimmed(value);
+  let network2 = "";
+  const scheme = /^(udp|tcp):\/\//i.exec(rest);
+  if (scheme) {
+    network2 = scheme[1].toLowerCase();
+    rest = rest.slice(scheme[0].length);
+  }
+  const hostPort = parseHostPort(rest);
+  if (hostPort) {
+    return isValidPort(hostPort.port) ? {
+      server: unbracketHost(hostPort.host),
+      port: Number(hostPort.port),
+      network: network2
+    } : null;
+  }
+  return rest && !rest.includes("/") && isValidHost(rest) ? { server: unbracketHost(rest), port: OPENVPN_DEFAULT_PORT, network: network2 } : null;
+}
+function compressionValue(endpoint) {
+  const lzo = trimmed(endpoint.compression_lzo);
+  if (["no", "yes", "adaptive"].includes(lzo)) return `lzo-${lzo}`;
+  const compression = trimmed(endpoint.compression);
+  return COMPRESSIONS[compression] ? compression : "";
+}
+function verifyPurpose(tls) {
+  if (trimmed(tls.remote_certificate_tls) !== "none") return "server";
+  return trimmed(tls.ns_certificate_type) === "server" ? "ns" : "none";
+}
+function keyDirectionValue(value) {
+  return value === "client" ? "1" : value === "server" ? "0" : "both";
+}
+function keyDirectionName2(value) {
+  return value === "0" ? "server" : value === "both" ? "" : "client";
+}
+function advancedInUse(settings) {
+  return Object.entries(ADVANCED_DEFAULTS).some(
+    ([key, empty]) => Array.isArray(empty) ? normalizeOptionValues(settings[key]).length > 0 : trimmed(settings[key]) !== trimmed(empty)
+  );
+}
+function preservedFields(endpoint) {
+  const preserved = {};
+  Object.entries(endpoint).forEach(([key, value]) => {
+    if (!MANAGED.includes(key)) preserved[key] = value;
+  });
+  const tls = endpoint.tls || {};
+  const preservedTls = {};
+  Object.entries(tls).forEach(([key, value]) => {
+    if (!MANAGED_TLS.includes(key)) preservedTls[key] = value;
+  });
+  if (Object.keys(preservedTls).length) preserved.tls = preservedTls;
+  return preserved;
+}
+function openVPNInitialSettings(endpoint) {
+  const tls = endpoint.tls || {};
+  const wrap = tls.control_wrap || {};
+  const network2 = trimmed(endpoint.network).replace(/[46]$/, "") || "udp";
+  const staticMode = endpoint.mode === "static_key";
+  const servers2 = Array.isArray(endpoint.servers) && endpoint.servers.length ? endpoint.servers.map((entry) => {
+    const own = trimmed(entry.network).replace(/[46]$/, "");
+    return formatServer(
+      entry.server,
+      entry.server_port,
+      own && own !== network2 ? own : ""
+    );
+  }) : trimmed(endpoint.server) ? [formatServer(endpoint.server, endpoint.server_port, "")] : [];
+  const lzo = compressionValue(endpoint);
+  const settings = {
+    openvpn_servers: servers2,
+    openvpn_network: network2,
+    openvpn_mode: staticMode ? "static_key" : "tls",
+    openvpn_login: endpoint.username != null || endpoint.password != null ? "1" : "0",
+    openvpn_username: text2(endpoint.username),
+    openvpn_password: text2(endpoint.password),
+    openvpn_ca: material2(tls, "certificate"),
+    openvpn_cert: material2(tls, "client_certificate"),
+    openvpn_key: material2(tls, "client_key"),
+    openvpn_control_wrap: trimmed(wrap.type),
+    openvpn_control_wrap_key: material2(wrap, "key"),
+    openvpn_key_direction: keyDirectionValue(
+      staticMode ? endpoint.key_direction : wrap.direction
+    ),
+    openvpn_static_key: material2(endpoint, "static_key"),
+    openvpn_static_cipher: trimmed(endpoint.cipher),
+    openvpn_address: list(endpoint.address),
+    openvpn_peer_address: trimmed(endpoint.peer_address),
+    openvpn_peer_address_ipv6: trimmed(endpoint.peer_address_ipv6),
+    openvpn_remote_random: endpoint.remote_random ? "1" : "0",
+    openvpn_server_name: trimmed(tls.server_name),
+    openvpn_server_name_type: trimmed(tls.server_name_type) || "name",
+    openvpn_verify_purpose: verifyPurpose(tls),
+    openvpn_peer_fingerprint: list(tls.peer_fingerprint),
+    openvpn_certificate_profile: trimmed(tls.certificate_profile),
+    openvpn_tls_version_min: trimmed(tls.version_min),
+    openvpn_tls_cipher: trimmed(tls.cipher),
+    openvpn_data_ciphers: list(endpoint.data_ciphers),
+    openvpn_data_ciphers_fallback: trimmed(endpoint.data_ciphers_fallback),
+    openvpn_auth: trimmed(endpoint.auth),
+    openvpn_compression: lzo,
+    openvpn_mtu: trimmed(endpoint.mtu),
+    openvpn_fragment: trimmed(endpoint.fragment),
+    openvpn_mss_fix: endpoint.mss_fix_disabled ? "0" : trimmed(endpoint.mss_fix),
+    openvpn_ping_interval: secondsValue(endpoint.ping_interval),
+    openvpn_ping_restart: endpoint.ping_restart_disabled ? "0" : secondsValue(endpoint.ping_restart),
+    openvpn_renegotiate: endpoint.renegotiate_disabled ? "0" : secondsValue(endpoint.renegotiate_interval),
+    openvpn_preserved: JSON.stringify(preservedFields(endpoint))
+  };
+  settings.openvpn_advanced = advancedInUse(settings) ? "1" : "0";
+  return settings;
+}
+function mergePreserved(endpoint, settings) {
+  let preserved = {};
+  try {
+    preserved = JSON.parse(text2(settings.openvpn_preserved) || "{}");
+  } catch (_error) {
+    preserved = {};
+  }
+  const tls = {
+    ...preserved.tls || {},
+    ...endpoint.tls || {}
+  };
+  const result = { ...preserved, ...endpoint };
+  if (Object.keys(tls).length) result.tls = tls;
+  return result;
+}
+function servers(settings, network2) {
+  return normalizeOptionValues(settings.openvpn_servers).map(parseOpenVPNServer).filter(Boolean).map((entry) => {
+    const result = {
+      server: entry.server,
+      server_port: entry.port
+    };
+    if (entry.network && entry.network !== network2) {
+      result.network = entry.network;
+    }
+    return result;
+  });
+}
+function number2(value) {
+  return /^\d+$/.test(trimmed(value)) ? Number(trimmed(value)) : null;
+}
+function applyAdvanced(endpoint, tls, settings) {
+  if (settings.openvpn_advanced !== "1") return;
+  const tlsMode = settings.openvpn_mode !== "static_key";
+  if (settings.openvpn_remote_random === "1") endpoint.remote_random = true;
+  const mtu = number2(settings.openvpn_mtu);
+  if (mtu) endpoint.mtu = mtu;
+  const fragment = number2(settings.openvpn_fragment);
+  if (fragment && settings.openvpn_network !== "tcp")
+    endpoint.fragment = fragment;
+  const mssFix = number2(settings.openvpn_mss_fix);
+  if (mssFix === 0) endpoint.mss_fix_disabled = true;
+  else if (mssFix) endpoint.mss_fix = mssFix;
+  const ping = number2(settings.openvpn_ping_interval);
+  if (ping) endpoint.ping_interval = `${ping}s`;
+  const restart = number2(settings.openvpn_ping_restart);
+  if (restart === 0) endpoint.ping_restart_disabled = true;
+  else if (restart) endpoint.ping_restart = `${restart}s`;
+  Object.assign(
+    endpoint,
+    COMPRESSIONS[text2(settings.openvpn_compression)] || {}
+  );
+  if (!tlsMode) return;
+  const serverName = trimmed(settings.openvpn_server_name);
+  if (serverName) {
+    tls.server_name = serverName;
+    tls.server_name_type = trimmed(settings.openvpn_server_name_type) || "name";
+  }
+  if (settings.openvpn_verify_purpose === "none")
+    tls.remote_certificate_tls = "none";
+  if (settings.openvpn_verify_purpose === "ns") {
+    tls.remote_certificate_tls = "none";
+    tls.ns_certificate_type = "server";
+  }
+  const fingerprints = normalizeOptionValues(
+    settings.openvpn_peer_fingerprint
+  ).map((value) => value.replace(/:/g, "").toLowerCase());
+  if (fingerprints.length) tls.peer_fingerprint = fingerprints;
+  for (const [key, field2] of [
+    ["certificate_profile", "openvpn_certificate_profile"],
+    ["version_min", "openvpn_tls_version_min"],
+    ["cipher", "openvpn_tls_cipher"]
+  ]) {
+    if (trimmed(settings[field2])) tls[key] = trimmed(settings[field2]);
+  }
+  const ciphers = normalizeOptionValues(settings.openvpn_data_ciphers);
+  if (ciphers.length) endpoint.data_ciphers = ciphers;
+  if (trimmed(settings.openvpn_data_ciphers_fallback)) {
+    endpoint.data_ciphers_fallback = trimmed(
+      settings.openvpn_data_ciphers_fallback
+    );
+  }
+  if (trimmed(settings.openvpn_auth))
+    endpoint.auth = trimmed(settings.openvpn_auth);
+  const renegotiate = number2(settings.openvpn_renegotiate);
+  if (renegotiate === 0) endpoint.renegotiate_disabled = true;
+  else if (renegotiate) endpoint.renegotiate_interval = `${renegotiate}s`;
+}
+function openVPNEndpoint(settings) {
+  const network2 = settings.openvpn_network === "tcp" ? "tcp" : "udp";
+  const endpoint = { type: "openvpn-client", network: network2 };
+  const tls = {};
+  const remotes = servers(settings, network2);
+  if (remotes.length === 1 && !remotes[0].network)
+    Object.assign(endpoint, remotes[0]);
+  else if (remotes.length) endpoint.servers = remotes;
+  if (settings.openvpn_mode === "static_key") {
+    endpoint.mode = "static_key";
+    setMaterial(endpoint, "static_key", settings.openvpn_static_key);
+    const direction = keyDirectionName2(settings.openvpn_key_direction);
+    if (direction) endpoint.key_direction = direction;
+    if (trimmed(settings.openvpn_static_cipher)) {
+      endpoint.cipher = trimmed(settings.openvpn_static_cipher);
+    }
+    const addresses = normalizeOptionValues(settings.openvpn_address);
+    if (addresses.length) endpoint.address = addresses;
+    for (const key of ["peer_address", "peer_address_ipv6"]) {
+      if (trimmed(settings[`openvpn_${key}`])) {
+        endpoint[key] = trimmed(settings[`openvpn_${key}`]);
+      }
+    }
+    applyAdvanced(endpoint, tls, settings);
+    return mergePreserved(endpoint, settings);
+  }
+  if (settings.openvpn_login === "1" || text2(settings.openvpn_username) || text2(settings.openvpn_password)) {
+    endpoint.username = text2(settings.openvpn_username);
+    endpoint.password = text2(settings.openvpn_password);
+  }
+  setMaterial(tls, "certificate", settings.openvpn_ca);
+  setMaterial(tls, "client_certificate", settings.openvpn_cert);
+  setMaterial(tls, "client_key", settings.openvpn_key);
+  const wrapType = trimmed(settings.openvpn_control_wrap);
+  if (wrapType) {
+    const wrap = { type: wrapType };
+    setMaterial(wrap, "key", settings.openvpn_control_wrap_key);
+    const direction = keyDirectionName2(settings.openvpn_key_direction);
+    if (wrapType === "tls_auth" && direction) wrap.direction = direction;
+    tls.control_wrap = wrap;
+  }
+  applyAdvanced(endpoint, tls, settings);
+  endpoint.tls = tls;
+  return mergePreserved(endpoint, settings);
+}
+function validateServerEntry(value) {
+  return parseOpenVPNServer(value) ? true : _("Format: host:port");
+}
+function validateAddress(value) {
+  const address = trimmed(value);
+  return address.includes("/") ? validateSubnet(address) : message.prefixLength();
+}
+function openVPNSettingsComplete(settings) {
+  const servers2 = normalizeOptionValues(settings.openvpn_servers);
+  if (!servers2.length || servers2.some((server2) => validateServerEntry(server2) !== true)) {
+    return false;
+  }
+  if (settings.openvpn_mode === "static_key") {
+    const addresses = normalizeOptionValues(settings.openvpn_address);
+    const family = (test) => addresses.some((address) => test(address.split("/")[0]));
+    return !!trimmed(settings.openvpn_static_key) && addresses.length > 0 && addresses.every((address) => validateAddress(address) === true) && (!family(isIPv4) || !!trimmed(settings.openvpn_peer_address)) && (!family(isIPv6) || !!trimmed(settings.openvpn_peer_address_ipv6));
+  }
+  return (!!trimmed(settings.openvpn_ca) || settings.openvpn_advanced === "1" && normalizeOptionValues(settings.openvpn_peer_fingerprint).length > 0) && !trimmed(settings.openvpn_cert) === !trimmed(settings.openvpn_key) && (settings.openvpn_login !== "1" || !!trimmed(settings.openvpn_username)) && (!trimmed(settings.openvpn_control_wrap) || !!trimmed(settings.openvpn_control_wrap_key));
+}
+function validateOpenVPNSettings(settings) {
+  return openVPNSettingsComplete(settings) ? true : message.fixSettings();
+}
+
+// src/helpers/parseOpenConnectConfig.ts
+var OPENCONNECT_FLAVORS = [
+  "anyconnect",
+  "gp",
+  "fortinet",
+  "pulse",
+  "nc",
+  "f5"
+];
+var OPENCONNECT_REPORTED_OS = [
+  "linux-64",
+  "linux",
+  "win",
+  "mac-intel",
+  "android",
+  "apple-ios"
+];
+var ImportError2 = class extends Error {
+};
+function fail2(message2) {
+  throw new ImportError2(message2);
+}
+function text3(value) {
+  return `${value ?? ""}`.trim();
+}
+function lines2(value) {
+  return value.trim().split(/\r?\n/).map((line) => line.trimEnd());
+}
+function basename2(path) {
+  return path.split(/[\\/]/).pop().toLowerCase();
+}
+function normalizeOpenConnectServer(value) {
+  let rest = text3(value);
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(rest);
+  if (scheme) {
+    if (scheme[1].toLowerCase() !== "https") {
+      return { message: _("Only https:// or no scheme") };
+    }
+    rest = rest.slice(scheme[0].length);
+  }
+  if (!rest) return { message: message.required() };
+  if (/[?#]/.test(rest)) {
+    return { message: _("Parameters after ? are not supported") };
+  }
+  if (/\s/.test(rest)) {
+    return { message: _("Spaces are not allowed") };
+  }
+  const slash = rest.indexOf("/");
+  const authority = slash < 0 ? rest : rest.slice(0, slash);
+  const path = slash < 0 ? "" : rest.slice(slash).replace(/\/+$/, "");
+  if (authority.includes("@")) {
+    return { message: _("The username goes in its own field") };
+  }
+  let host = authority;
+  let port2 = "";
+  const hostPort = parseHostPort(authority);
+  if (hostPort) {
+    if (!isValidPort(hostPort.port)) {
+      return { message: message.invalidPort() };
+    }
+    host = hostPort.host;
+    port2 = hostPort.port === "443" ? "" : hostPort.port;
+  } else if (!isValidHost(authority)) {
+    return { message: _("Format: host:port/group") };
+  }
+  const bare = unbracketHost(host);
+  const shown2 = isIPv6(bare) ? `[${bare}]` : bare;
+  return { server: `${shown2}${port2 ? `:${port2}` : ""}${path}` };
+}
+function server(value) {
+  const result = normalizeOpenConnectServer(value);
+  return "server" in result ? result.server : fail2(`${_("Server")}: ${result.message}`);
+}
+var HEX = /^[0-9a-f]+$/i;
+var BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+function normalizeOpenConnectFingerprint(value) {
+  const input = text3(value);
+  const prefixed = /^(pin-sha256|sha256|sha1):(.*)$/i.exec(input);
+  if (prefixed) {
+    const prefix = prefixed[1].toLowerCase();
+    const body = prefixed[2];
+    if (prefix === "pin-sha256") {
+      return BASE64.test(body) && body.length >= 4 && body.length <= 44 ? { fingerprint: `pin-sha256:${body}` } : { message: _("Invalid pin-sha256") };
+    }
+    const size = prefix === "sha256" ? 64 : 40;
+    return HEX.test(body) && body.length >= 4 && body.length <= size ? { fingerprint: `${prefix}:${body.toLowerCase()}` } : { message: _("Invalid %s").format(prefix) };
+  }
+  const hex2 = /^([0-9a-f]{2}:)+[0-9a-f]{2}$/i.test(input) ? input.replace(/:/g, "") : input;
+  if (HEX.test(hex2) && hex2.length === 64) {
+    return { message: _("Use pin-sha256 instead of a certificate SHA-256") };
+  }
+  return HEX.test(hex2) && hex2.length >= 4 && hex2.length <= 40 ? { fingerprint: hex2.toLowerCase() } : { message: _("Format: pin-sha256:\u2026 or a SHA-1") };
+}
+function fingerprint(value) {
+  const result = normalizeOpenConnectFingerprint(value);
+  return "fingerprint" in result ? result.fingerprint : fail2(`${text3(value)}: ${result.message}`);
+}
+var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32(bytes) {
+  let result = "";
+  let buffer = 0;
+  let bits = 0;
+  bytes.forEach((byte) => {
+    buffer = buffer << 8 | byte;
+    bits += 8;
+    while (bits >= 5) {
+      result += BASE32_ALPHABET[buffer >>> bits - 5 & 31];
+      bits -= 5;
+    }
+  });
+  if (bits > 0) result += BASE32_ALPHABET[buffer << 5 - bits & 31];
+  return result;
+}
+function isBase32Secret(value) {
+  const body = text3(value).replace(/^base32:/i, "").replace(/[\s=]/g, "");
+  return body !== "" && /^[A-Z2-7]+$/i.test(body);
+}
+function totpSecret(value) {
+  let secret = value.trim();
+  if (/^otpauth:\/\//i.test(secret)) return secret;
+  if (secret.startsWith("<?xml")) {
+    fail2(_("PSKC token files are not supported: use the base32 secret"));
+  }
+  let algorithm = "SHA1";
+  const named = /^(sha1|sha256|sha512):/i.exec(secret);
+  if (named) {
+    algorithm = named[1].toUpperCase();
+    secret = secret.slice(named[0].length);
+  }
+  let encoded;
+  if (/^base32:/i.test(secret)) {
+    encoded = secret.slice(7).replace(/[\s=]/g, "").toUpperCase();
+    if (!/^[A-Z2-7]+$/.test(encoded)) {
+      fail2(_("Token secret: invalid base32"));
+    }
+  } else if (secret.startsWith("0x")) {
+    const hex2 = secret.slice(2);
+    if (!HEX.test(hex2) || hex2.length % 2) {
+      fail2(_("Token secret: invalid hexadecimal"));
+    }
+    encoded = base32(
+      Uint8Array.from(hex2.match(/../g), (pair) => parseInt(pair, 16))
+    );
+  } else {
+    encoded = base32(new TextEncoder().encode(secret));
+  }
+  return algorithm === "SHA1" ? encoded : `otpauth://totp/Forkop?secret=${encoded}&algorithm=${algorithm}`;
+}
+function draft(files) {
+  return {
+    files: Object.fromEntries(
+      Object.entries(files).map(([name, content]) => [basename2(name), content])
+    ),
+    endpoint: { type: "openconnect" },
+    tls: {},
+    skipped: /* @__PURE__ */ new Set(),
+    others: [],
+    host: "",
+    path: "",
+    certificate: "",
+    key: "",
+    tokenMode: "",
+    tokenSecret: "",
+    browser: false
+  };
+}
+function fileContent(state, reference) {
+  if (/^(pkcs11|system):/i.test(reference)) {
+    fail2(_("The key is kept by the system or a token and cannot be exported"));
+  }
+  const name = basename2(reference);
+  if (/\.(p12|pfx)$/i.test(name)) {
+    fail2(
+      _(
+        "%s is PKCS#12: export it as PEM with openssl pkcs12 -in %s -out client.pem -nodes"
+      ).format(name, name)
+    );
+  }
+  const content = state.files[name];
+  if (content == null) {
+    fail2(
+      _("Missing file %s: select it together with the profile").format(name)
+    );
+  }
+  return content.trim();
+}
+function material3(state, reference, kind) {
+  const content = fileContent(state, reference);
+  const check = checkMaterial(kind, content);
+  if (check !== true) fail2(`${basename2(reference)}: ${check}`);
+  return lines2(content);
+}
+function seconds2(value, option2) {
+  return `${whole(value, option2)}s`;
+}
+function whole(value, option2) {
+  if (!/^\d+$/.test(value)) fail2(_("%s: needs a whole number").format(option2));
+  return Number(value);
+}
+function flavor(value) {
+  const name = value.toLowerCase();
+  if (name === "array") {
+    fail2(_("The Array Networks protocol is not supported by sing-box"));
+  }
+  if (!OPENCONNECT_FLAVORS.includes(name)) {
+    fail2(_("Unknown OpenConnect protocol %s").format(value));
+  }
+  return name;
+}
+function formEntry(value) {
+  const match = /^([^:=]+):([^=]+)=(.*)$/.exec(value);
+  if (!match) fail2(_("form-entry: format FORM:NAME=VALUE"));
+  return { form_id: match[1], name: match[2], value: match[3] };
+}
+function pushTo(object, key, value) {
+  object[key] = [...object[key] || [], value];
+}
+var IGNORED_OPTIONS = /* @__PURE__ */ new Set([
+  "authenticate",
+  "background",
+  "cert-expire-warning",
+  "config",
+  "cookie-on-stdin",
+  "cookieonly",
+  "csd-user",
+  "dump-http-traffic",
+  "gnutls-debug",
+  "help",
+  "interface",
+  "non-inter",
+  "passtos",
+  "passwd-on-stdin",
+  "pid-file",
+  "printcookie",
+  "quiet",
+  "reconnect-timeout",
+  "script",
+  "script-tun",
+  "setuid",
+  "syslog",
+  "timestamp",
+  "verbose",
+  "version"
+]);
+var SKIPPED_OPTIONS = /* @__PURE__ */ new Set([
+  "csd-wrapper",
+  "dtls-ciphers",
+  "dtls12-ciphers",
+  "gnutls-priority",
+  "http-auth",
+  "key-password-from-fsid",
+  "libproxy",
+  "no-proxy",
+  "openssl-ciphers",
+  "proxy",
+  "proxy-auth",
+  "resolve",
+  "tcp-keepalive",
+  "xmlconfig"
+]);
+var OPTION_ARGUMENTS = {
+  "allow-insecure-crypto": 0,
+  authenticate: 0,
+  authgroup: 1,
+  background: 0,
+  "base-mtu": 1,
+  cafile: 1,
+  "cert-expire-warning": 1,
+  certificate: 1,
+  compression: 1,
+  config: 1,
+  cookie: 1,
+  "cookie-on-stdin": 0,
+  cookieonly: 0,
+  "csd-user": 1,
+  "csd-wrapper": 1,
+  deflate: 0,
+  "disable-ipv6": 0,
+  "dtls-ciphers": 1,
+  "dtls-local-port": 1,
+  "dtls12-ciphers": 1,
+  "dump-http-traffic": 0,
+  "external-browser": 1,
+  "force-dpd": 1,
+  "force-trojan": 1,
+  "form-entry": 1,
+  "gnutls-debug": 1,
+  "gnutls-priority": 1,
+  help: 0,
+  "http-auth": 1,
+  interface: 1,
+  juniper: 0,
+  "key-password": 1,
+  "key-password-from-fsid": 0,
+  libproxy: 0,
+  "local-hostname": 1,
+  "mca-certificate": 1,
+  "mca-key": 1,
+  "mca-key-password": 1,
+  mtu: 1,
+  "no-cert-check": 0,
+  "no-deflate": 0,
+  "no-dtls": 0,
+  "no-external-auth": 0,
+  "no-http-keepalive": 0,
+  "no-passwd": 0,
+  "no-proxy": 0,
+  "no-system-trust": 0,
+  "no-xmlpost": 0,
+  "non-inter": 0,
+  "openssl-ciphers": 1,
+  os: 1,
+  passtos: 0,
+  "passwd-on-stdin": 0,
+  pfs: 0,
+  "pid-file": 1,
+  printcookie: 0,
+  protocol: 1,
+  proxy: 1,
+  "proxy-auth": 1,
+  "queue-len": 1,
+  quiet: 0,
+  "reconnect-timeout": 1,
+  resolve: 1,
+  script: 1,
+  "script-tun": 0,
+  server: 1,
+  servercert: 1,
+  setuid: 1,
+  sni: 1,
+  sslkey: 1,
+  syslog: 0,
+  "tcp-keepalive": 2,
+  timestamp: 0,
+  "token-mode": 1,
+  "token-secret": 1,
+  user: 1,
+  usergroup: 1,
+  useragent: 1,
+  verbose: 0,
+  version: 0,
+  "version-string": 1,
+  xmlconfig: 1
+};
+var SHORT_OPTIONS = {
+  b: "background",
+  C: "cookie",
+  c: "certificate",
+  D: "no-deflate",
+  d: "deflate",
+  e: "cert-expire-warning",
+  F: "form-entry",
+  g: "usergroup",
+  h: "help",
+  i: "interface",
+  k: "sslkey",
+  l: "syslog",
+  m: "mtu",
+  P: "proxy",
+  p: "key-password",
+  Q: "queue-len",
+  q: "quiet",
+  S: "script-tun",
+  s: "script",
+  U: "setuid",
+  u: "user",
+  V: "version",
+  v: "verbose",
+  x: "xmlconfig"
+};
+var TOKEN_MODES = {
+  rsa: "stoken",
+  totp: "totp",
+  oidc: "oidc"
+};
+function applyOption(state, name, value) {
+  const { endpoint, tls } = state;
+  if (IGNORED_OPTIONS.has(name)) return;
+  if (SKIPPED_OPTIONS.has(name)) {
+    state.skipped.add(name);
+    return;
+  }
+  switch (name) {
+    case "server":
+      state.host = value;
+      return;
+    case "protocol":
+      endpoint.flavor = flavor(value);
+      return;
+    case "juniper":
+      endpoint.flavor = "nc";
+      return;
+    case "user":
+      endpoint.username = value;
+      return;
+    case "authgroup":
+      endpoint.auth_group = value;
+      return;
+    case "usergroup":
+      state.path = value;
+      return;
+    case "cookie":
+      endpoint.cookie = value;
+      return;
+    case "certificate":
+      state.certificate = value;
+      return;
+    case "sslkey":
+      state.key = value;
+      return;
+    case "key-password":
+      tls.client_key_password = value;
+      return;
+    case "cafile":
+      tls.certificate_authority = material3(state, value, "ca");
+      return;
+    case "no-system-trust":
+      tls.system_trust_disabled = true;
+      return;
+    case "servercert":
+      pushTo(tls, "peer_fingerprint", fingerprint(value));
+      return;
+    case "no-cert-check":
+      tls.insecure = true;
+      return;
+    case "sni":
+      tls.server_name = value;
+      return;
+    case "token-mode":
+      if (TOKEN_MODES[value.toLowerCase()]) {
+        state.tokenMode = TOKEN_MODES[value.toLowerCase()];
+      } else if (["hotp", "yubioath"].includes(value.toLowerCase())) {
+        state.skipped.add(`token-mode ${value.toLowerCase()}`);
+      } else {
+        fail2(_("Unknown token mode %s").format(value));
+      }
+      return;
+    case "token-secret":
+      state.tokenSecret = value.startsWith("@") ? fileContent(state, value.slice(1)) : value;
+      return;
+    case "os":
+      if (!OPENCONNECT_REPORTED_OS.includes(value)) {
+        fail2(_("Unknown operating system %s").format(value));
+      }
+      endpoint.reported_os = value;
+      return;
+    case "useragent":
+      endpoint.user_agent = value;
+      return;
+    case "version-string":
+      endpoint.version = value;
+      return;
+    case "local-hostname":
+      endpoint.local_hostname = value;
+      return;
+    case "no-dtls":
+      endpoint.no_udp = true;
+      return;
+    case "dtls-local-port":
+      endpoint.dtls_local_port = whole(value, name);
+      return;
+    case "compression":
+      if (value === "none") endpoint.compression_disabled = true;
+      else if (value === "all") endpoint.compression_mode = "all";
+      else if (value !== "stateless") {
+        fail2(_("Unknown compression mode %s").format(value));
+      }
+      return;
+    case "deflate":
+      endpoint.compression_mode = "all";
+      return;
+    case "no-deflate":
+      endpoint.compression_disabled = true;
+      return;
+    case "disable-ipv6":
+      endpoint.ipv6_disabled = true;
+      return;
+    case "no-http-keepalive":
+      endpoint.http_keepalive_disabled = true;
+      return;
+    case "no-xmlpost":
+      endpoint.xml_post_disabled = true;
+      return;
+    case "no-external-auth":
+      state.browser = false;
+      return;
+    case "external-browser":
+      state.browser = true;
+      return;
+    case "no-passwd":
+      endpoint.password_authentication_disabled = true;
+      return;
+    case "pfs":
+      endpoint.pfs = true;
+      return;
+    case "allow-insecure-crypto":
+      endpoint.allow_insecure_crypto = true;
+      return;
+    case "mtu":
+      endpoint.mtu = whole(value, name);
+      return;
+    case "base-mtu":
+      endpoint.base_mtu = whole(value, name);
+      return;
+    case "force-dpd":
+      endpoint.dpd_interval = seconds2(value, name);
+      return;
+    case "force-trojan":
+      endpoint.trojan_interval = seconds2(value, name);
+      return;
+    case "queue-len":
+      endpoint.queue_length = whole(value, name);
+      return;
+    case "form-entry":
+      pushTo(endpoint, "form_entries", formEntry(value));
+      return;
+    case "mca-certificate":
+      tls.mca_certificate = material3(state, value, "certificate");
+      return;
+    case "mca-key":
+      tls.mca_key = material3(state, value, "passphrase-key");
+      return;
+    case "mca-key-password":
+      tls.mca_key_password = value;
+      return;
+    default:
+      state.skipped.add(name);
+  }
+}
+function shellWords(line) {
+  const words = [];
+  let word = "";
+  let quote = "";
+  let active = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quote) {
+      if (char === quote) quote = "";
+      else if (char === "\\" && quote === '"' && i + 1 < line.length) {
+        i += 1;
+        word += line[i];
+      } else word += char;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      if (active) words.push(word);
+      word = "";
+      active = false;
+      continue;
+    }
+    active = true;
+    if (char === '"' || char === "'") quote = char;
+    else if (char === "\\" && i + 1 < line.length) {
+      i += 1;
+      if (line[i] !== "\n") word += line[i];
+    } else word += char;
+  }
+  if (active) words.push(word);
+  return words;
+}
+var COMMAND_LINE = /(^|\|)\s*(sudo\s+(-\S+\s+)*)?(\S*\/)?openconnect(\s|$)/;
+var SHELL_OPERATORS = /* @__PURE__ */ new Set(["|", "||", "&&", ";", "&"]);
+function readCommandLine(state, input) {
+  const words = shellWords(input.replace(/\\\r?\n/g, " "));
+  const start = words.findIndex((word) => /(^|\/)openconnect$/.test(word));
+  const end = words.findIndex(
+    (word, index) => index > start && SHELL_OPERATORS.has(word)
+  );
+  const args = words.slice(start + 1, end < 0 ? void 0 : end);
+  let positional = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (positional || !arg.startsWith("-") || arg === "-") {
+      state.host = arg;
+      continue;
+    }
+    if (arg === "--") {
+      positional = true;
+      continue;
+    }
+    let name;
+    let value;
+    if (arg.startsWith("--")) {
+      const equals = arg.indexOf("=");
+      name = equals < 0 ? arg.slice(2) : arg.slice(2, equals);
+      value = equals < 0 ? void 0 : arg.slice(equals + 1);
+      if (!(name in OPTION_ARGUMENTS))
+        fail2(_("Unknown option --%s").format(name));
+    } else {
+      name = SHORT_OPTIONS[arg[1]];
+      if (!name) fail2(_("Unknown option %s").format(arg.slice(0, 2)));
+      if (arg.length > 2) value = arg.slice(2);
+    }
+    if (OPTION_ARGUMENTS[name] === 1 && value == null) {
+      if (i + 1 >= args.length) fail2(_("%s: needs a value").format(arg));
+      i += 1;
+      value = args[i];
+    }
+    applyOption(state, name, value ?? "");
+  }
+}
+function configOption(line) {
+  const trimmed3 = line.trim();
+  if (!trimmed3 || trimmed3.startsWith("#")) return null;
+  const match = /^([a-z0-9-]+)(?:[ \t]*=?[ \t]*(.*))?$/.exec(trimmed3);
+  if (!match || !(match[1] in OPTION_ARGUMENTS)) return void 0;
+  return { name: match[1], value: `${match[2] ?? ""}` };
+}
+function readConfigFile(state, input) {
+  input.split(/\r?\n/).forEach((line) => {
+    const option2 = configOption(line);
+    if (option2 === void 0) {
+      fail2(_("Unknown option %s").format(line.trim().split(/[\s=]/)[0]));
+    }
+    if (option2) applyOption(state, option2.name, option2.value);
+  });
+}
+function looksLikeConfigFile(input) {
+  const options = input.split(/\r?\n/).map(configOption).filter((option2) => option2 !== null);
+  return options.length > 0 && options.every((option2) => option2 !== void 0) && options.some(
+    (option2) => [
+      "server",
+      "protocol",
+      "user",
+      "authgroup",
+      "usergroup",
+      "servercert",
+      "cafile",
+      "certificate",
+      "token-mode"
+    ].includes(option2.name)
+  );
+}
+function iniSections(input) {
+  const sections = {};
+  let current = null;
+  input.split(/\r?\n/).forEach((raw) => {
+    var _a;
+    const line = raw.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) return;
+    const header = /^\[(.+)\]$/.exec(line);
+    if (header) {
+      current = sections[_a = header[1].trim().toLowerCase()] || (sections[_a] = {});
+      return;
+    }
+    const equals = line.indexOf("=");
+    if (current && equals > 0) {
+      current[line.slice(0, equals).trim()] = line.slice(equals + 1).trim();
+    }
+  });
+  return sections;
+}
+function isYes(value) {
+  return /^(yes|true|1)$/i.test(`${value || ""}`);
+}
+function nmFile(value) {
+  const path = text3(value).replace(/^file:\/\//, "");
+  return path && path !== "(null)" ? path : "";
+}
+var NM_TOKEN_MODES = {
+  totp: "totp",
+  manual: "stoken"
+};
+function readNetworkManager(state, input) {
+  const sections = iniSections(input);
+  const exported = sections.openconnect;
+  const data = exported ? {
+    gateway: exported.Host,
+    cacert: exported.CACert,
+    protocol: exported.Protocol,
+    proxy: exported.Proxy,
+    useragent: exported.UserAgent,
+    csd_wrapper: exported.CSDWrapper,
+    reported_os: exported.ReportedOS,
+    usercert: exported.UserCertificate,
+    userkey: exported.PrivateKey,
+    mcacert: exported.MachineCertificate,
+    mcakey: exported.MachinePrivateKey,
+    disable_udp: exported.DisableUDP,
+    stoken_source: exported.StokenSource,
+    stoken_string: exported.StokenString,
+    pem_passphrase_fsid: exported.FSID
+  } : sections.vpn || {};
+  const secrets = sections["vpn-secrets"] || {};
+  const { endpoint, tls } = state;
+  state.host = text3(data.gateway);
+  if (!state.host) fail2(_("No gateway"));
+  const xml = secrets.xmlconfig ? decodeBase64(secrets.xmlconfig) : null;
+  if (xml && !/[.:/]/.test(state.host)) {
+    const entry = hostEntries(new TextDecoder().decode(xml)).find(
+      (item) => item.name === state.host
+    );
+    if (entry) {
+      state.host = entry.address;
+      state.path = entry.group;
+    }
+  }
+  if (data.protocol) endpoint.flavor = flavor(data.protocol);
+  if (nmFile(data.cacert)) {
+    tls.certificate_authority = material3(state, nmFile(data.cacert), "ca");
+  }
+  state.certificate = nmFile(data.usercert);
+  state.key = nmFile(data.userkey);
+  if (nmFile(data.mcacert)) {
+    tls.mca_certificate = material3(state, nmFile(data.mcacert), "certificate");
+  }
+  if (nmFile(data.mcakey)) {
+    tls.mca_key = material3(state, nmFile(data.mcakey), "passphrase-key");
+  }
+  if (data.useragent) endpoint.user_agent = data.useragent;
+  if (data.reported_os) {
+    if (!OPENCONNECT_REPORTED_OS.includes(data.reported_os)) {
+      fail2(_("Unknown operating system %s").format(data.reported_os));
+    }
+    endpoint.reported_os = data.reported_os;
+  }
+  if (/^\d+$/.test(text3(data.mtu))) endpoint.mtu = Number(data.mtu);
+  if (isYes(data.disable_udp)) endpoint.no_udp = true;
+  if (data.proxy) state.skipped.add("proxy");
+  if (data.csd_wrapper) state.skipped.add("csd_wrapper");
+  if (isYes(data.pem_passphrase_fsid)) state.skipped.add("pem_passphrase_fsid");
+  const source = text3(data.stoken_source);
+  if (NM_TOKEN_MODES[source]) {
+    state.tokenMode = NM_TOKEN_MODES[source];
+    state.tokenSecret = text3(secrets.stoken_string || data.stoken_string);
+  } else if (source && source !== "disabled") {
+    state.skipped.add(`stoken_source ${source}`);
+  }
+  if (secrets.gwcert)
+    pushTo(tls, "peer_fingerprint", fingerprint(secrets.gwcert));
+  if (secrets.key_pass) tls.client_key_password = secrets.key_pass;
+  if (secrets.mca_key_pass) tls.mca_key_password = secrets.mca_key_pass;
+  Object.entries(secrets).forEach(([key, value]) => {
+    const field2 = /^form:([^:]+):(.+)$/.exec(key);
+    if (!field2 || !value) return;
+    const name = field2[2].toLowerCase();
+    if (name === "username") endpoint.username = value;
+    else if (name === "password") endpoint.password = value;
+    else if (name === "group_list") endpoint.auth_group = value;
+    else
+      pushTo(endpoint, "form_entries", {
+        form_id: field2[1],
+        name: field2[2],
+        value
+      });
+  });
+}
+var XML_ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'"
+};
+function xmlText(value) {
+  return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(
+    /&(#x[0-9a-f]+|#\d+|\w+);/gi,
+    (entity, name) => name.startsWith("#x") || name.startsWith("#X") ? String.fromCodePoint(parseInt(name.slice(2), 16)) : name.startsWith("#") ? String.fromCodePoint(Number(name.slice(1))) : XML_ENTITIES[name.toLowerCase()] ?? entity
+  ).trim();
+}
+function xmlElement(body, name) {
+  const match = new RegExp(
+    `<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`
+  ).exec(body);
+  return match ? xmlText(match[1]) : "";
+}
+function hostEntries(xml) {
+  const body = xml.replace(/<!--[\s\S]*?-->/g, "");
+  return Array.from(
+    body.matchAll(
+      /<(?:[\w-]+:)?HostEntry\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HostEntry>/g
+    )
+  ).map((entry) => ({
+    name: xmlElement(entry[1], "HostName"),
+    address: xmlElement(entry[1], "HostAddress"),
+    group: xmlElement(entry[1], "UserGroup"),
+    ipsec: /^ipsec$/i.test(xmlElement(entry[1], "PrimaryProtocol"))
+  }));
+}
+function readAnyConnectProfile(state, input) {
+  const entries = hostEntries(input).filter((entry) => entry.address);
+  const usable = entries.filter((entry) => !entry.ipsec);
+  if (!entries.length) fail2(_("No server"));
+  if (!usable.length) {
+    fail2(
+      _("The profile connects over IPsec, which OpenConnect does not speak")
+    );
+  }
+  const [first, ...rest] = usable;
+  state.host = first.address;
+  state.path = first.group;
+  state.others = rest.map((entry) => entry.name || entry.address);
+  state.endpoint.flavor = "anyconnect";
+}
+function readAnyConnectLink(state, input) {
+  const match = /^anyconnect:(?:\/\/)?(\w+)\/?\??(.*)$/i.exec(input.trim());
+  const action = `${match?.[1] || ""}`.toLowerCase();
+  if (!match || !["create", "connect"].includes(action)) {
+    fail2(
+      _(
+        "Only anyconnect://create and anyconnect://connect links carry a server"
+      )
+    );
+  }
+  const query = new URLSearchParams(match[2]);
+  if (/^ipsec$/i.test(query.get("protocol") || "")) {
+    fail2(_("The link connects over IPsec, which OpenConnect does not speak"));
+  }
+  state.host = text3(query.get("host"));
+  if (!state.host) fail2(_("No host"));
+  state.endpoint.flavor = "anyconnect";
+  const username = text3(query.get("prefill_username"));
+  const password = query.get("prefill_password") ?? "";
+  const group = text3(query.get("prefill_group_list"));
+  if (username) state.endpoint.username = username;
+  if (password) state.endpoint.password = password;
+  if (group) state.endpoint.auth_group = group;
+  if (query.get("prefill_secondary_username")) {
+    state.skipped.add("prefill_secondary_username");
+  }
+}
+var OPENFORTIVPN_IGNORED = /* @__PURE__ */ new Set([
+  "half-internet-routes",
+  "persistent",
+  "pppd-accept-remote",
+  "pppd-call",
+  "pppd-ifname",
+  "pppd-ipparam",
+  "pppd-log",
+  "pppd-no-peerdns",
+  "pppd-plugin",
+  "pppd-use-peerdns",
+  "set-dns",
+  "set-routes",
+  "use-resolvconf",
+  "use-syslog"
+]);
+function readOpenFortiVPN(state, input) {
+  const values = {};
+  input.split(/\r?\n/).forEach((raw) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const equals = line.indexOf("=");
+    if (equals > 0) {
+      values[line.slice(0, equals).trim().toLowerCase()] = line.slice(equals + 1).trim();
+    }
+  });
+  const { endpoint, tls } = state;
+  endpoint.flavor = "fortinet";
+  if (!values.host) fail2(_("No host"));
+  state.host = values.port ? `${values.host}:${values.port}` : values.host;
+  if (values.realm) state.path = values.realm;
+  Object.entries(values).forEach(([key, value]) => {
+    if (OPENFORTIVPN_IGNORED.has(key)) return;
+    switch (key) {
+      case "host":
+      case "port":
+      case "realm":
+        return;
+      case "username":
+        endpoint.username = value;
+        return;
+      case "password":
+        endpoint.password = value;
+        return;
+      case "ca-file":
+        tls.certificate_authority = material3(state, value, "ca");
+        return;
+      case "user-cert":
+        state.certificate = value;
+        return;
+      case "user-key":
+        state.key = value;
+        return;
+      case "user-agent":
+        endpoint.user_agent = value;
+        return;
+      case "insecure-ssl":
+        if (isYes(value)) endpoint.allow_insecure_crypto = true;
+        return;
+      case "saml-login":
+        state.browser = true;
+        return;
+      default:
+        state.skipped.add(key);
+    }
+  });
+}
+function readJson(state, input) {
+  let parsed;
+  try {
+    parsed = JSON.parse(input);
+  } catch (_error) {
+    fail2(_("Invalid JSON"));
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.type !== "openconnect") {
+    fail2(_("This JSON is not an openconnect endpoint"));
+  }
+  const endpoint = { ...parsed };
+  delete endpoint.tag;
+  if (endpoint.detour != null) {
+    delete endpoint.detour;
+    state.skipped.add("detour");
+  }
+  state.endpoint = endpoint;
+  state.tls = { ...endpoint.tls || {} };
+  state.host = text3(endpoint.server);
+  state.browser = endpoint.external_auth_disabled !== true;
+}
+function format(input) {
+  const trimmed3 = input.trim();
+  if (/^anyconnect:/i.test(trimmed3)) return "link";
+  if (/^\{[\s\S]*"type"\s*:\s*"openconnect"/.test(trimmed3)) return "json";
+  if (/<(?:[\w-]+:)?(AnyConnectProfile|ServerList)\b/.test(trimmed3)) {
+    return "profile";
+  }
+  if (/^\s*\[openconnect\]\s*$/im.test(trimmed3) || /^\s*service-type\s*=\s*org\.freedesktop\.NetworkManager\.openconnect\s*$/im.test(
+    trimmed3
+  )) {
+    return "networkmanager";
+  }
+  if (COMMAND_LINE.test(trimmed3)) return "command";
+  if (/^\s*host\s*=/im.test(trimmed3)) return "openfortivpn";
+  return looksLikeConfigFile(trimmed3) ? "config" : "";
+}
+function looksLikeOpenConnectConfig(input) {
+  return format(`${input || ""}`) !== "";
+}
+function finishCertificate(state) {
+  if (!state.certificate && !state.key) return;
+  if (!state.certificate) {
+    fail2(_("A client key without its certificate"));
+  }
+  const content = fileContent(state, state.certificate);
+  const both = state.key ? null : splitCertificateAndKey(content);
+  const certificate = both ? both.certificate : content;
+  const key = both ? both.key : state.key ? fileContent(state, state.key) : "";
+  if (!key) {
+    fail2(
+      _("A client certificate without its key: select the key file with it")
+    );
+  }
+  for (const [value, kind] of [
+    [certificate, "certificate"],
+    [key, "passphrase-key"]
+  ]) {
+    const check = checkMaterial(kind, value);
+    if (check !== true) fail2(check);
+  }
+  state.tls.client_certificate = lines2(certificate);
+  state.tls.client_key = lines2(key);
+}
+function finishToken(state) {
+  if (!state.tokenMode) return;
+  if (!state.tokenSecret) {
+    state.skipped.add("token-mode");
+    return;
+  }
+  state.endpoint.token = {
+    mode: state.tokenMode,
+    secret: state.tokenMode === "totp" ? totpSecret(state.tokenSecret) : state.tokenSecret
+  };
+}
+function buildEndpoint2(input, files) {
+  const state = draft(files);
+  const kind = format(input);
+  switch (kind) {
+    case "command":
+      readCommandLine(state, input);
+      break;
+    case "config":
+      readConfigFile(state, input);
+      break;
+    case "networkmanager":
+      readNetworkManager(state, input);
+      break;
+    case "profile":
+      readAnyConnectProfile(state, input);
+      break;
+    case "link":
+      readAnyConnectLink(state, input);
+      break;
+    case "openfortivpn":
+      readOpenFortiVPN(state, input);
+      break;
+    case "json":
+      readJson(state, input);
+      break;
+    default:
+      fail2(_("This is not an OpenConnect configuration"));
+  }
+  if (!state.host) fail2(_("No server"));
+  const { endpoint } = state;
+  const path = state.path.replace(/^\/+/, "");
+  endpoint.server = server(
+    path ? `${state.host.replace(/\/+$/, "")}/${path}` : state.host
+  );
+  endpoint.flavor || (endpoint.flavor = "anyconnect");
+  if (kind !== "json") {
+    finishCertificate(state);
+    finishToken(state);
+  }
+  if (!state.browser) endpoint.external_auth_disabled = true;
+  if (Object.keys(state.tls).length) endpoint.tls = state.tls;
+  return {
+    endpoint,
+    skipped: [...state.skipped].sort(),
+    others: state.others
+  };
+}
+function parseOpenConnectConfig(input, files = {}) {
+  try {
+    return { valid: true, ...buildEndpoint2(`${input || ""}`, files) };
+  } catch (error) {
+    if (error instanceof ImportError2) {
+      return { valid: false, message: error.message };
+    }
+    throw error;
+  }
+}
+
+// src/forkop/tabs/sections/tunnels/openconnect.ts
+var TOKEN_MODES2 = ["totp", "stoken", "oidc"];
+var MANAGED2 = [
+  "type",
+  "tag",
+  "detour",
+  "server",
+  "flavor",
+  "username",
+  "password",
+  "auth_group",
+  "cookie",
+  "token",
+  "reported_os",
+  "user_agent",
+  "version",
+  "local_hostname",
+  "no_udp",
+  "compression_disabled",
+  "compression_mode",
+  "ipv6_disabled",
+  "pfs",
+  "allow_insecure_crypto",
+  "mtu",
+  "base_mtu",
+  "dpd_interval",
+  "external_auth_disabled",
+  "form_entries",
+  "tls"
+];
+var MANAGED_TLS2 = [
+  "insecure",
+  "server_name",
+  "peer_fingerprint",
+  "system_trust_disabled",
+  "certificate_authority",
+  "certificate_authority_path",
+  "client_certificate",
+  "client_certificate_path",
+  "client_key",
+  "client_key_path",
+  "client_key_password"
+];
+var ADVANCED_DEFAULTS2 = {
+  openconnect_insecure: "0",
+  openconnect_server_name: "",
+  openconnect_no_system_trust: "0",
+  openconnect_no_udp: "0",
+  openconnect_reported_os: "",
+  openconnect_user_agent: "",
+  openconnect_version: "",
+  openconnect_local_hostname: "",
+  openconnect_compression: "",
+  openconnect_ipv6_disabled: "0",
+  openconnect_mtu: "",
+  openconnect_base_mtu: "",
+  openconnect_dpd: "",
+  openconnect_insecure_crypto: "0",
+  openconnect_pfs: "0",
+  openconnect_cookie: "",
+  openconnect_form_entries: [],
+  openconnect_browser: "0"
+};
+function text4(value) {
+  return `${value ?? ""}`;
+}
+function trimmed2(value) {
+  return text4(value).trim();
+}
+function list2(value) {
+  return value == null ? [] : Array.isArray(value) ? value.map(text4) : [text4(value)];
+}
+function flag(value) {
+  return value === true ? "1" : "0";
+}
+function material4(object, key) {
+  const content = list2(object[key]).join("\n").trim();
+  return content || trimmed2(object[`${key}_path`]);
+}
+function setMaterial2(object, key, value) {
+  const content = trimmed2(value);
+  if (!content) return;
+  if (isRouterPath(content)) {
+    object[`${key}_path`] = content;
+  } else {
+    object[key] = content.split(/\r?\n/).map((line) => line.trimEnd());
+  }
+}
+function secondsValue2(value) {
+  const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(trimmed2(value));
+  if (!match || !trimmed2(value)) return trimmed2(value);
+  const [, hours = "0", minutes = "0", seconds3 = "0"] = match;
+  return `${Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds3)}`;
+}
+function number3(value) {
+  return /^\d+$/.test(trimmed2(value)) ? Number(trimmed2(value)) : null;
+}
+function isFormEntryLine(entry) {
+  return !!trimmed2(entry.form_id) && !!trimmed2(entry.name) && !entry.submission_key && !entry.promote && !/[:=]/.test(text4(entry.form_id)) && !text4(entry.name).includes("=");
+}
+function parseFormEntry(value) {
+  const match = /^([^:=]+):([^=]+)=(.*)$/.exec(trimmed2(value));
+  return match ? { form_id: match[1].trim(), name: match[2].trim(), value: match[3] } : null;
+}
+function formEntries(endpoint) {
+  return Array.isArray(endpoint.form_entries) ? endpoint.form_entries : [];
+}
+function compressionValue2(endpoint) {
+  if (endpoint.compression_disabled === true) return "off";
+  return endpoint.compression_mode === "all" ? "all" : "";
+}
+function advancedInUse2(settings) {
+  return Object.entries(ADVANCED_DEFAULTS2).some(
+    ([key, empty]) => Array.isArray(empty) ? normalizeOptionValues(settings[key]).length > 0 : trimmed2(settings[key]) !== trimmed2(empty)
+  );
+}
+function preservedFields2(endpoint) {
+  const preserved = {};
+  Object.entries(endpoint).forEach(([key, value]) => {
+    if (!MANAGED2.includes(key)) preserved[key] = value;
+  });
+  const tls = endpoint.tls || {};
+  const preservedTls = {};
+  Object.entries(tls).forEach(([key, value]) => {
+    if (!MANAGED_TLS2.includes(key)) preservedTls[key] = value;
+  });
+  if (Object.keys(preservedTls).length) preserved.tls = preservedTls;
+  const token = endpoint.token;
+  if (token && !TOKEN_MODES2.includes(text4(token.mode))) {
+    preserved.token = token;
+  }
+  const entries = formEntries(endpoint).filter(
+    (entry) => !isFormEntryLine(entry)
+  );
+  if (entries.length) preserved.form_entries = entries;
+  return preserved;
+}
+function openConnectInitialSettings(endpoint) {
+  const tls = endpoint.tls || {};
+  const token = endpoint.token || {};
+  const tokenMode = TOKEN_MODES2.includes(text4(token.mode)) ? text4(token.mode) : "";
+  const settings = {
+    openconnect_server: trimmed2(endpoint.server),
+    openconnect_flavor: trimmed2(endpoint.flavor) || "anyconnect",
+    openconnect_username: text4(endpoint.username),
+    openconnect_password: text4(endpoint.password),
+    openconnect_auth_group: text4(endpoint.auth_group),
+    openconnect_certificate_enabled: material4(tls, "client_certificate") || material4(tls, "client_key") ? "1" : "0",
+    openconnect_cert: material4(tls, "client_certificate"),
+    openconnect_key: material4(tls, "client_key"),
+    openconnect_key_password: text4(tls.client_key_password),
+    openconnect_token_mode: tokenMode,
+    openconnect_token_secret: tokenMode ? text4(token.secret) : "",
+    openconnect_token_pin: tokenMode ? text4(token.pin) : "",
+    openconnect_token_password: tokenMode ? text4(token.password) : "",
+    openconnect_token_device_id: tokenMode ? text4(token.device_id) : "",
+    openconnect_ca: material4(tls, "certificate_authority"),
+    openconnect_fingerprints: list2(tls.peer_fingerprint),
+    openconnect_insecure: flag(tls.insecure),
+    openconnect_server_name: trimmed2(tls.server_name),
+    openconnect_no_system_trust: flag(tls.system_trust_disabled),
+    openconnect_no_udp: flag(endpoint.no_udp),
+    openconnect_reported_os: trimmed2(endpoint.reported_os),
+    openconnect_user_agent: text4(endpoint.user_agent),
+    openconnect_version: trimmed2(endpoint.version),
+    openconnect_local_hostname: trimmed2(endpoint.local_hostname),
+    openconnect_compression: compressionValue2(endpoint),
+    openconnect_ipv6_disabled: flag(endpoint.ipv6_disabled),
+    openconnect_mtu: trimmed2(endpoint.mtu),
+    openconnect_base_mtu: trimmed2(endpoint.base_mtu),
+    openconnect_dpd: secondsValue2(endpoint.dpd_interval),
+    openconnect_insecure_crypto: flag(endpoint.allow_insecure_crypto),
+    openconnect_pfs: flag(endpoint.pfs),
+    openconnect_cookie: text4(endpoint.cookie),
+    openconnect_form_entries: formEntries(endpoint).filter(isFormEntryLine).map(
+      (entry) => `${trimmed2(entry.form_id)}:${trimmed2(entry.name)}=${text4(entry.value)}`
+    ),
+    openconnect_browser: endpoint.external_auth_disabled === true ? "0" : "1",
+    openconnect_preserved: JSON.stringify(preservedFields2(endpoint))
+  };
+  settings.openconnect_advanced = advancedInUse2(settings) ? "1" : "0";
+  return settings;
+}
+function mergePreserved2(endpoint, settings) {
+  let preserved = {};
+  try {
+    preserved = JSON.parse(text4(settings.openconnect_preserved) || "{}");
+  } catch (_error) {
+    preserved = {};
+  }
+  const tls = {
+    ...preserved.tls || {},
+    ...endpoint.tls || {}
+  };
+  const entries = [...formEntries(endpoint), ...formEntries(preserved)];
+  const result = { ...preserved, ...endpoint };
+  if (Object.keys(tls).length) result.tls = tls;
+  if (entries.length) result.form_entries = entries;
+  return result;
+}
+function tokenSecret(mode, value) {
+  const secret = trimmed2(value);
+  return mode === "totp" && !/^otpauth:\/\//i.test(secret) ? secret.replace(/\s+/g, "").toUpperCase().replace(/^BASE32:/, "base32:") : secret;
+}
+function serverValue(value) {
+  const result = normalizeOpenConnectServer(value);
+  return "server" in result ? result.server : trimmed2(value);
+}
+function fingerprintValue(value) {
+  const result = normalizeOpenConnectFingerprint(value);
+  return "fingerprint" in result ? result.fingerprint : value.trim();
+}
+function applyAdvanced2(endpoint, tls, settings) {
+  if (settings.openconnect_advanced !== "1") return;
+  if (settings.openconnect_insecure === "1") tls.insecure = true;
+  if (trimmed2(settings.openconnect_server_name)) {
+    tls.server_name = trimmed2(settings.openconnect_server_name);
+  }
+  if (settings.openconnect_no_system_trust === "1") {
+    tls.system_trust_disabled = true;
+  }
+  if (settings.openconnect_no_udp === "1") endpoint.no_udp = true;
+  for (const [key, field2] of [
+    ["reported_os", "openconnect_reported_os"],
+    ["version", "openconnect_version"],
+    ["local_hostname", "openconnect_local_hostname"]
+  ]) {
+    if (trimmed2(settings[field2])) endpoint[key] = trimmed2(settings[field2]);
+  }
+  if (trimmed2(settings.openconnect_user_agent)) {
+    endpoint.user_agent = text4(settings.openconnect_user_agent);
+  }
+  if (settings.openconnect_compression === "off") {
+    endpoint.compression_disabled = true;
+  } else if (settings.openconnect_compression === "all") {
+    endpoint.compression_mode = "all";
+  }
+  if (settings.openconnect_ipv6_disabled === "1") endpoint.ipv6_disabled = true;
+  const mtu = number3(settings.openconnect_mtu);
+  if (mtu) endpoint.mtu = mtu;
+  const baseMtu = number3(settings.openconnect_base_mtu);
+  if (baseMtu) endpoint.base_mtu = baseMtu;
+  const dpd = number3(settings.openconnect_dpd);
+  if (dpd) endpoint.dpd_interval = `${dpd}s`;
+  if (settings.openconnect_insecure_crypto === "1") {
+    endpoint.allow_insecure_crypto = true;
+  }
+  if (settings.openconnect_pfs === "1") endpoint.pfs = true;
+  if (text4(settings.openconnect_cookie)) {
+    endpoint.cookie = text4(settings.openconnect_cookie).trim();
+  }
+  const entries = normalizeOptionValues(settings.openconnect_form_entries).map(parseFormEntry).filter(Boolean);
+  if (entries.length) endpoint.form_entries = entries;
+  if (settings.openconnect_browser === "1") {
+    delete endpoint.external_auth_disabled;
+  }
+}
+function openConnectEndpoint(settings) {
+  const flavor2 = trimmed2(settings.openconnect_flavor) || "anyconnect";
+  const endpoint = {
+    type: "openconnect",
+    server: serverValue(settings.openconnect_server),
+    flavor: flavor2,
+    external_auth_disabled: true
+  };
+  const tls = {};
+  if (trimmed2(settings.openconnect_username)) {
+    endpoint.username = trimmed2(settings.openconnect_username);
+  }
+  if (text4(settings.openconnect_password)) {
+    endpoint.password = text4(settings.openconnect_password);
+  }
+  if (trimmed2(settings.openconnect_auth_group)) {
+    endpoint.auth_group = trimmed2(settings.openconnect_auth_group);
+  }
+  const mode = trimmed2(settings.openconnect_token_mode);
+  if (TOKEN_MODES2.includes(mode)) {
+    const token = {
+      mode,
+      secret: tokenSecret(mode, settings.openconnect_token_secret)
+    };
+    if (mode === "stoken") {
+      for (const [key, field2] of [
+        ["pin", "openconnect_token_pin"],
+        ["password", "openconnect_token_password"],
+        ["device_id", "openconnect_token_device_id"]
+      ]) {
+        if (trimmed2(settings[field2])) token[key] = trimmed2(settings[field2]);
+      }
+    }
+    endpoint.token = token;
+  }
+  if (settings.openconnect_certificate_enabled === "1") {
+    setMaterial2(tls, "client_certificate", settings.openconnect_cert);
+    setMaterial2(tls, "client_key", settings.openconnect_key);
+    if (text4(settings.openconnect_key_password)) {
+      tls.client_key_password = text4(settings.openconnect_key_password);
+    }
+  }
+  setMaterial2(tls, "certificate_authority", settings.openconnect_ca);
+  const fingerprints = normalizeOptionValues(
+    settings.openconnect_fingerprints
+  ).map(fingerprintValue);
+  if (fingerprints.length) tls.peer_fingerprint = fingerprints;
+  applyAdvanced2(endpoint, tls, settings);
+  if (Object.keys(tls).length) endpoint.tls = tls;
+  return mergePreserved2(endpoint, settings);
+}
+function validateOpenConnectServer(value) {
+  const result = normalizeOpenConnectServer(value);
+  return "server" in result ? true : result.message;
+}
+function validateOpenConnectFingerprint(value) {
+  if (!trimmed2(value)) return true;
+  const result = normalizeOpenConnectFingerprint(value);
+  return "fingerprint" in result ? true : result.message;
+}
+function validateTokenSecret(mode, value) {
+  const secret = trimmed2(value);
+  if (!secret) {
+    return message.required();
+  }
+  if (mode !== "totp") return true;
+  if (/^otpauth:\/\//i.test(secret)) {
+    return /^otpauth:\/\/totp\//i.test(secret) && /[?&]secret=/i.test(secret) ? true : _("Invalid otpauth:// link");
+  }
+  return isBase32Secret(secret) ? true : _("Invalid base32 secret");
+}
+function validateFormEntry(value) {
+  return !trimmed2(value) || parseFormEntry(value) ? true : _("Format: FORM:NAME=VALUE");
+}
+function validateOpenConnectSettings(settings) {
+  const mode = trimmed2(settings.openconnect_token_mode);
+  const certificate = settings.openconnect_certificate_enabled === "1";
+  const advanced = settings.openconnect_advanced === "1";
+  const complete = validateOpenConnectServer(settings.openconnect_server) === true && (!mode || validateTokenSecret(mode, settings.openconnect_token_secret) === true) && (!certificate || !!trimmed2(settings.openconnect_cert) && !!trimmed2(settings.openconnect_key) && (!isEncryptedKey(settings.openconnect_key) || !!text4(settings.openconnect_key_password))) && normalizeOptionValues(settings.openconnect_fingerprints).every(
+    (value) => validateOpenConnectFingerprint(value) === true
+  ) && (!advanced || normalizeOptionValues(settings.openconnect_form_entries).every(
+    (value) => validateFormEntry(value) === true
+  ));
+  if (!complete) {
+    return message.fixSettings();
+  }
+  if (!trimmed2(settings.openconnect_username) && !certificate && mode !== "oidc" && !(advanced && trimmed2(settings.openconnect_cookie)) && !(advanced && settings.openconnect_browser === "1")) {
+    return _("Add a username, a client certificate or a session cookie");
+  }
+  return true;
+}
+
+// src/forkop/services/coreFeatures.service.ts
+var report = null;
+function setCoreFeatures(value) {
+  if (value === void 0) {
+    return;
+  }
+  report = value && value.known ? value : null;
+}
+function coreHas(feature) {
+  return !report || report.features[feature]?.available !== false;
+}
+function coreFeatureTags(feature) {
+  return report?.features[feature]?.tags || [];
+}
+function coreFeatureOfType(type, kinds = ["outbound", "endpoint"]) {
+  for (const kind of kinds) {
+    const feature = report?.types[kind]?.[type];
+    if (feature) {
+      return feature;
+    }
+  }
+  return "";
+}
+function coreSupportsType(type, kinds) {
+  const feature = coreFeatureOfType(type, kinds);
+  return !feature || coreHas(feature);
+}
+function coreHasAnyEndpoint() {
+  return !report || Object.values(report.types.endpoint || {}).some(
+    (feature) => coreHas(feature)
+  );
+}
+function missingCoreTags(feature) {
+  const present = new Set(report?.tags || []);
+  return coreFeatureTags(feature).filter((tag) => !present.has(tag));
+}
+function missingCoreFeatureNote(feature) {
+  return _("the installed sing-box lacks %s").format(
+    missingCoreTags(feature).join(", ")
+  );
+}
+function validateCoreFeature(feature) {
+  return !feature || coreHas(feature) ? true : _("sing-box is built without %s").format(
+    missingCoreTags(feature).join(", ")
+  );
+}
+var ALWAYS_TLS_TYPES = /* @__PURE__ */ new Set([
+  "trojan",
+  "tuic",
+  "hysteria",
+  "hysteria2",
+  "anytls"
+]);
+function linkQuery(link) {
+  const start = link.indexOf("?");
+  const query = /* @__PURE__ */ new Map();
+  if (start < 0) {
+    return query;
+  }
+  const text8 = link.slice(start + 1).split("#")[0];
+  for (const pair of text8.split("&")) {
+    const equals = pair.indexOf("=");
+    const key = (equals < 0 ? pair : pair.slice(0, equals)).toLowerCase();
+    if (key && !query.has(key)) {
+      query.set(key, equals < 0 ? "" : pair.slice(equals + 1));
+    }
+  }
+  return query;
+}
+function vmessPayload(link) {
+  const body = link.slice(link.indexOf("://") + 3).split("#")[0].replace(/-/g, "+").replace(/_/g, "/");
+  try {
+    const payload = JSON.parse(
+      atob(body.padEnd(body.length + (4 - body.length % 4) % 4, "="))
+    );
+    return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
+  } catch {
+    return null;
+  }
+}
+function linkUsesUtls(type, link) {
+  if (type === "vmess") {
+    const payload = vmessPayload(link);
+    if (payload) {
+      const tls2 = `${payload.tls ?? ""}`.toLowerCase();
+      return (tls2 === "tls" || tls2 === "1" || tls2 === "true" || payload.net === "h2") && `${payload.fp ?? ""}` !== "";
+    }
+  }
+  const query = linkQuery(link);
+  const security = (query.get("security") || "").toLowerCase();
+  if (security === "reality" || query.get("pbk")) {
+    return true;
+  }
+  const tls = ALWAYS_TLS_TYPES.has(type) || security === "tls" || security === "xtls";
+  return tls && Boolean(query.get("fp") || query.get("client-fingerprint"));
+}
+function queryValue(value) {
+  try {
+    return decodeURIComponent(value || "").trim();
+  } catch {
+    return `${value || ""}`.trim();
+  }
+}
+function linkUsesXhttpHttp3(type, link) {
+  if (!["vless", "vmess", "trojan"].includes(type) || type === "vmess" && vmessPayload(link)) {
+    return false;
+  }
+  const query = linkQuery(link);
+  const transport3 = queryValue(query.get("type")) || queryValue(query.get("net"));
+  const security = queryValue(query.get("security")).toLowerCase();
+  const reality = security === "reality" || Boolean(query.get("pbk"));
+  const alpn = queryValue(query.get("alpn")).split(",").map((item) => item.trim()).filter(Boolean);
+  return (transport3 === "xhttp" || transport3 === "splithttp") && (type === "trojan" || ["tls", "xtls"].includes(security)) && !reality && alpn.length === 1 && alpn[0] === "h3";
+}
+function linkCoreFeatures(link) {
+  const value = `${link || ""}`.trim();
+  const separator = value.indexOf("://");
+  const scheme = separator > 0 ? value.slice(0, separator).toLowerCase() : "";
+  const type = report?.links[scheme] || "";
+  const features = [];
+  const feature = coreFeatureOfType(type, ["outbound"]);
+  if (feature) {
+    features.push(feature);
+  }
+  if (linkUsesXhttpHttp3(type, value)) {
+    features.push("quic");
+  }
+  if (report && linkUsesUtls(type, value)) {
+    features.push("utls");
+  }
+  return features;
+}
+async function loadCoreFeatures() {
+  const served = await callUbus({
+    object: FORKOP_SERVICE_OBJECT,
+    method: "state",
+    timeoutMs: FORKOP_CALL_TIMEOUT_MS,
+    retryUnavailable: false
+  });
+  if (served.success && served.data?.capabilities?.core) {
+    setCoreFeatures(served.data.capabilities.core);
+    return;
+  }
+  const answer = await ForkopShellMethods.getCoreFeatures();
+  if (answer.success) {
+    setCoreFeatures(answer.data);
+  }
+}
+
+// src/forkop/tabs/sections/coreSupport.ts
+var CONNECTION_URI_TYPES = [
+  ["vless", "vless"],
+  ["vmess", "vmess"],
+  ["shadowsocks", "shadowsocks"],
+  ["trojan", "trojan"],
+  ["socks", "socks"],
+  ["http", "http"],
+  ["tuic", "tuic"],
+  ["hysteria", "hysteria2"],
+  ["naiveproxy", "naive"],
+  ["mieru", "mieru"],
+  ["anytls", "anytls"],
+  ["trusttunnel", "trusttunnel"]
+];
+function connectionUriDescription() {
+  return _("Supported URIs: %s").format(
+    CONNECTION_URI_TYPES.filter(
+      ([, type]) => coreSupportsType(type, ["outbound"])
+    ).map(([name]) => name).join(", ")
+  );
+}
+function validateConnectionUriCore(link) {
+  return validateCoreFeature(
+    linkCoreFeatures(link).find((feature) => !coreHas(feature)) || ""
+  );
+}
+function tunnelKindCoreFeature(kind) {
+  return kind === "json" ? "" : coreFeatureOfType(kind, ["endpoint"]);
+}
+function tunnelKindAvailable(kind) {
+  if (kind === "json") {
+    return coreHasAnyEndpoint();
+  }
+  const feature = tunnelKindCoreFeature(kind);
+  return !feature || coreHas(feature);
+}
+function tunnelCoreFeature(kind, endpointJson) {
+  if (kind !== "json") {
+    return tunnelKindCoreFeature(kind);
+  }
+  const type = parseOutboundJsonObject(endpointJson)?.type;
+  return typeof type === "string" ? coreFeatureOfType(type.trim().toLowerCase(), ["endpoint"]) : "";
+}
+function sectionMissingCoreFeatures(sectionId) {
+  const missing = /* @__PURE__ */ new Set();
+  (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).filter((tunnel) => tunnel.section === sectionId).forEach((tunnel) => {
+    const feature = tunnelCoreFeature(
+      `${tunnel.kind || "wireguard"}`.toLowerCase(),
+      tunnel.endpoint_json
+    );
+    if (feature && !coreHas(feature)) {
+      missing.add(feature);
+    }
+  });
+  (uci.sections(FORKOP_UCI_PACKAGE, "connection_link") || []).filter((link) => link.section === sectionId).forEach(
+    (link) => linkCoreFeatures(`${link.uri || ""}`).filter((feature) => !coreHas(feature)).forEach((feature) => missing.add(feature))
+  );
+  return [...missing];
+}
+function coreFilterTypeChoices(choices, selected) {
+  return choices.filter(
+    (choice) => coreSupportsType(choice.value) || selected.includes(choice.value)
+  ).map(
+    (choice) => coreSupportsType(choice.value) ? choice : {
+      value: choice.value,
+      label: `${choice.label} (${missingCoreFeatureNote(coreFeatureOfType(choice.value))})`
+    }
+  );
+}
+
+// src/helpers/wireguard.ts
+var row = (key, conf, kind, oneSided) => ({ key, conf, kind, oneSided });
+var AMNEZIA_PARAMETERS = [
+  row("jc", "Jc", "count", true),
+  row("jmin", "Jmin", "count", true),
+  row("jmax", "Jmax", "count", true),
+  row("s1", "S1", "padding", false),
+  row("s2", "S2", "padding", false),
+  row("s3", "S3", "padding", false),
+  row("s4", "S4", "padding", false),
+  row("h1", "H1", "range", false),
+  row("h2", "H2", "range", false),
+  row("h3", "H3", "range", false),
+  row("h4", "H4", "range", false),
+  row("i1", "I1", "signature", true),
+  row("i2", "I2", "signature", true),
+  row("i3", "I3", "signature", true),
+  row("i4", "I4", "signature", true),
+  row("i5", "I5", "signature", true),
+  row("header_protection_key", "HeaderProtectionKey", "key", false),
+  row("content_padding_addition", "ContentPaddingAddition", "range", true),
+  row("rekey_after_time", "RekeyAfterTime", "range", true),
+  row("rekey_timeout", "RekeyTimeout", "range", true),
+  row("reject_after_time", "RejectAfterTime", "range", true),
+  row("keepalive_timeout", "KeepaliveTimeout", "range", true),
+  row("max_handshake_attempts", "MaxHandshakeAttempts", "range", true),
+  row("random_trailers", "RandomTrailers", "flag", false),
+  row("disable_cookies", "DisableCookies", "flag", false)
+];
+var AMNEZIA_KEYS = AMNEZIA_PARAMETERS.map(({ key }) => key);
+var ONE_SIDED_AMNEZIA_KEYS = AMNEZIA_PARAMETERS.filter(
+  ({ oneSided }) => oneSided
+).map(({ key }) => key);
+var BY_KEY = new Map(AMNEZIA_PARAMETERS.map((entry) => [entry.key, entry]));
+function amneziaParameter(key) {
+  return BY_KEY.get(key);
+}
+function randomInt(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
+var SIGNATURE_NAMES = [
+  "yandex.ru",
+  "vk.com",
+  "mail.ru",
+  "ok.ru",
+  "avito.ru",
+  "ozon.ru",
+  "google.com",
+  "apple.com",
+  "icloud.com",
+  "microsoft.com",
+  "wikipedia.org",
+  "github.com"
+];
+function hexByte(value) {
+  return value.toString(16).padStart(2, "0");
+}
+function dnsQuerySignature() {
+  const name = SIGNATURE_NAMES[randomInt(0, SIGNATURE_NAMES.length - 1)];
+  const labels = name.split(".").map(
+    (label) => hexByte(label.length) + [...label].map((char) => hexByte(char.charCodeAt(0))).join("")
+  ).join("");
+  return `<r 2><b 0x01000001000000000000${labels}0000010001>`;
+}
+function generateAmneziaParameters() {
+  const jmin = randomInt(40, 89);
+  const s1 = randomInt(15, 150);
+  let s2 = randomInt(15, 150);
+  while (s1 + 56 === s2) s2 = randomInt(15, 150);
+  const band = Math.floor((2147483647 - 5 + 1) / 4);
+  const [h1, h2, h3, h4] = [0, 1, 2, 3].map(
+    (index) => `${randomInt(5 + index * band, 4 + (index + 1) * band)}`
+  );
+  const padding = randomInt(8, 24);
+  const rekey = randomInt(100, 120);
+  const lastRekey = rekey + randomInt(10, 40);
+  const reject = lastRekey + randomInt(30, 60);
+  const retry = randomInt(3, 6);
+  const keepalive = randomInt(8, 12);
+  const attempts = randomInt(15, 25);
+  const key = new Uint8Array(32);
+  crypto.getRandomValues(key);
+  return {
+    jc: `${randomInt(3, 6)}`,
+    jmin: `${jmin}`,
+    jmax: `${jmin + randomInt(50, 250)}`,
+    s1: `${s1}`,
+    s2: `${s2}`,
+    s3: `${randomInt(12, 55)}`,
+    s4: `${randomInt(12, 27)}`,
+    h1,
+    h2,
+    h3,
+    h4,
+    i1: dnsQuerySignature(),
+    i2: "",
+    i3: "",
+    i4: "",
+    i5: "",
+    header_protection_key: btoa(String.fromCharCode(...key)),
+    content_padding_addition: `${padding}-${padding + randomInt(8, 40)}`,
+    rekey_after_time: `${rekey}-${lastRekey}`,
+    rekey_timeout: `${retry}-${retry + randomInt(1, 4)}`,
+    reject_after_time: `${reject}-${reject + randomInt(30, 90)}`,
+    keepalive_timeout: `${keepalive}-${keepalive + randomInt(2, 8)}`,
+    max_handshake_attempts: `${attempts}-${attempts + randomInt(5, 25)}`,
+    random_trailers: "1",
+    disable_cookies: "1"
+  };
+}
+var UINT16_MAX = 65535;
+var UINT32_MAX = 4294967295;
+var SIGNATURE_TAGS = ["b", "c", "t", "r", "rc", "rd", "d", "ds", "dz"];
+function parseUnsigned(value, maximum) {
+  if (!/^\d+$/u.test(value)) return void 0;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed <= maximum ? parsed : void 0;
+}
+function parseRange(value, maximum = UINT32_MAX) {
+  const parts = value.split("-");
+  if (parts.length > 2 || parts.some((part2) => part2 === "")) return void 0;
+  const from = parseUnsigned(parts[0], maximum);
+  const to = parts.length === 2 ? parseUnsigned(parts[1], maximum) : from;
+  if (from === void 0 || to === void 0 || from > to) return void 0;
+  return parts.length === 2 ? value : from;
+}
+function validateRange(value) {
+  if (parseRange(value) !== void 0) return true;
+  const parts = value.split("-");
+  return parts.length === 2 && parts.every((part2) => parseUnsigned(part2, UINT32_MAX) !== void 0) ? message.rangeReversed() : message.numberOrRange();
+}
+function validateWireGuardKey(value) {
+  const normalized = value.trim();
+  if (!/^[A-Za-z0-9+/]{43}=$/u.test(normalized)) return false;
+  try {
+    const decoded = atob(normalized);
+    return decoded.length === 32 && btoa(decoded) === normalized;
+  } catch {
+    return false;
+  }
+}
+function validateAmneziaSignature(value) {
+  let rest = value.trim();
+  let tags = 0;
+  while (rest.length > 0) {
+    const start = rest.indexOf("<");
+    if (start < 0) break;
+    const end = rest.indexOf(">", start);
+    if (end < 0) return false;
+    const [tag] = rest.slice(start + 1, end).trim().split(/\s+/u);
+    if (!SIGNATURE_TAGS.includes(tag)) return false;
+    tags += 1;
+    rest = rest.slice(end + 1);
+  }
+  return tags > 0;
+}
+function validateAmneziaValue(key, value) {
+  const text8 = `${value ?? ""}`.trim();
+  const entry = amneziaParameter(key);
+  if (!text8 || !entry) return true;
+  switch (entry.kind) {
+    case "count":
+      return parseUnsigned(text8, UINT32_MAX) !== void 0 ? true : message.wholeNumber(0, UINT32_MAX);
+    case "padding":
+      return parseUnsigned(text8, UINT16_MAX) !== void 0 ? true : message.wholeNumber(0, UINT16_MAX);
+    case "range":
+      return validateRange(text8);
+    case "signature":
+      return validateAmneziaSignature(text8) ? true : _("Format: <b 0xdeadbeef><r 4>");
+    case "key":
+      return validateWireGuardKey(text8) ? true : message.invalidKey();
+    default:
+      return text8 === "0" || text8 === "1" ? true : _("Only 0 or 1");
+  }
+}
+function rangeBounds(value) {
+  const parts = value.split("-").map(Number);
+  return [parts[0], parts[parts.length - 1]];
+}
+function validateAmneziaSet(values) {
+  const text8 = (key) => `${values[key] ?? ""}`.trim();
+  const protectionKey = text8("header_protection_key");
+  if (protectionKey && !/^A{43}=$/u.test(protectionKey) && ["s1", "s2", "s3", "s4"].some((key) => Number(text8(key) || 0) < 12)) {
+    return _("HeaderProtectionKey needs S1-S4 of at least 12");
+  }
+  const headers = ["h1", "h2", "h3", "h4"];
+  if (headers.some((key) => text8(key))) {
+    const bounds = headers.map(
+      (key, index) => rangeBounds(text8(key) || `${index + 1}`)
+    );
+    const overlap = bounds.some(
+      ([from, to], index) => bounds.slice(index + 1).some(([otherFrom, otherTo]) => from <= otherTo && otherFrom <= to)
+    );
+    if (overlap) return _("H1-H4 must not overlap");
+  }
+  if (Number(text8("jmin") || 0) > Number(text8("jmax") || 0)) {
+    return _("Jmin is greater than Jmax");
+  }
+  return true;
+}
+function amneziaJsonValue(key, value) {
+  const text8 = `${value ?? ""}`.trim();
+  switch (amneziaParameter(key)?.kind) {
+    case "flag":
+      return text8 === "1";
+    case "signature":
+    case "key":
+      return text8;
+    case "range":
+      return text8.includes("-") ? text8 : Number(text8);
+    default:
+      return Number(text8);
+  }
+}
+var CONF_TRUE = ["on", "true", "1", "yes"];
+var CONF_FALSE = ["off", "false", "0", "no"];
+function amneziaTextFromConf(key, value) {
+  if (amneziaParameter(key)?.kind !== "flag") return value.trim();
+  const flag2 = value.trim().toLowerCase();
+  return CONF_TRUE.includes(flag2) ? "1" : CONF_FALSE.includes(flag2) ? "0" : null;
+}
+function amneziaConfLine(key, value) {
+  const entry = amneziaParameter(key);
+  const text8 = `${value ?? ""}`.trim();
+  return `${entry.conf} = ${entry.kind === "flag" ? text8 === "1" ? "on" : "off" : text8}`;
+}
+
+// src/forkop/tabs/sections/tunnels/model.ts
+function defaultWireGuardPeerSettings() {
+  return {
+    address: "",
+    port: "",
+    public_key: "",
+    pre_shared_key: "",
+    allowed_ips: [],
+    persistent_keepalive_interval: ""
+  };
+}
+function wireGuardPeerSettingsKeys() {
+  return Object.keys(defaultWireGuardPeerSettings());
+}
+var WIREGUARD_PEER_FIELDS = new Set(wireGuardPeerSettingsKeys());
+function tunnelChild(sectionId, tunnelId) {
+  return (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).find(
+    (item) => item[".name"] === `${tunnelId || ""}` && item.section === `${sectionId || ""}`
+  );
+}
+function tunnelPeerIds(tunnelId) {
+  return (uci.sections(FORKOP_UCI_PACKAGE, "tunnel_peer") || []).filter((item) => item.tunnel === `${tunnelId || ""}`).sort((left, right) => {
+    const order = (item) => Number.parseInt(`${item.order || "0"}`, 10) || 0;
+    return order(left) - order(right) || `${left[".name"] || ""}`.localeCompare(`${right[".name"] || ""}`);
+  }).map((item) => item[".name"]).filter(Boolean);
+}
+function tunnelKindLabel(kind, endpointType) {
+  if (kind === "openvpn-client") return "OpenVPN";
+  if (kind === "openconnect") return "OpenConnect";
+  return kind === "amneziawg" ? "AmneziaWG" : kind === "warp" ? "WARP" : kind === "tailscale" ? "Tailscale" : kind === "json" ? endpointType || _("JSON endpoint") : "WireGuard";
+}
+function removeTunnelPeers(tunnelId) {
+  removeChildItemsOf(tunnelId, "tunnel_peer", "tunnel");
+}
+function tunnelDisplayName(sectionId, tunnelId) {
+  const child = tunnelChild(sectionId, tunnelId);
+  const kind = `${child?.kind || "wireguard"}`.toLowerCase();
+  if (kind === "json") {
+    return outboundJsonDisplayTag(child?.endpoint_json || "");
+  }
+  return `${child?.name || ""}`.trim();
+}
+function tunnelListItemLabel(sectionId, tunnelId) {
+  const child = tunnelChild(sectionId, tunnelId);
+  const kind = `${child?.kind || "wireguard"}`.toLowerCase();
+  let endpointType = "";
+  if (kind === "json") {
+    endpointType = parseOutboundJsonObject(child?.endpoint_json)?.type || "";
+  }
+  const label = tunnelDisplayName(sectionId, tunnelId) || tunnelKindLabel(kind, `${endpointType}`.toLowerCase());
+  const feature = tunnelCoreFeature(kind, child?.endpoint_json);
+  return textE(
+    "span",
+    { class: "fkp-dynlist-label" },
+    feature && !coreHas(feature) ? `${label} (${missingCoreFeatureNote(feature)})` : label
+  );
+}
+var CASCADE_TUNNEL_KINDS = [
+  "wireguard",
+  "amneziawg",
+  "warp",
+  "openvpn-client",
+  "openconnect"
+];
+var SERVER_DNS_TUNNEL_KINDS = [
+  "openconnect",
+  "openvpn-client",
+  "tailscale"
+];
+var NATIVE_ENDPOINT_KINDS = ["openvpn-client", "openconnect"];
+var STORED_KINDS = [
+  "openvpn-client",
+  "openconnect",
+  "json",
+  "warp",
+  "amneziawg",
+  "tailscale"
+];
+function tunnelInitialSettings(value, sectionId) {
+  const tunnel = tunnelChild(sectionId, `${value || ""}`) || {};
+  const endpoint = ["json", ...NATIVE_ENDPOINT_KINDS].includes(`${tunnel.kind || ""}`) ? parseOutboundJsonObject(tunnel.endpoint_json) || {} : {};
+  const kind = STORED_KINDS.includes(`${tunnel.kind || ""}`) ? `${tunnel.kind}` : "wireguard";
+  const amneziaEnabled = (kind === "wireguard" || kind === "warp") && ONE_SIDED_AMNEZIA_KEYS.some(
+    (key) => setsAmneziaParameter(key, tunnel[`amnezia_${key}`])
+  );
+  const tailscaleDetour = `${tunnel.tailscale_detour_section || ""}`.trim();
+  const settings = {
+    ...kind === "openvpn-client" ? openVPNInitialSettings(endpoint) : {},
+    ...kind === "openconnect" ? openConnectInitialSettings(endpoint) : {},
+    name: kind === "json" ? `${endpoint.tag || ""}` : `${tunnel.name || ""}`,
+    tunnel_type: kind,
+    amnezia_enabled: amneziaEnabled ? "1" : "0",
+    address: normalizeOptionValues(tunnel.address),
+    private_key: `${tunnel.private_key || ""}`,
+    listen_port: tunnel.listen_port ? `${tunnel.listen_port}` : "",
+    mtu: tunnel.mtu ? `${tunnel.mtu}` : "",
+    peer_ids: tunnelPeerIds(`${value || ""}`),
+    warp_keepalive: tunnel.warp_keepalive ? `${tunnel.warp_keepalive}` : "",
+    warp_address: `${tunnel.warp_address || ""}`,
+    warp_port: `${tunnel.warp_port || ""}`,
+    warp_profile_id: `${tunnel.warp_profile_id || ""}`,
+    warp_auth_token: `${tunnel.warp_profile_auth_token || ""}`,
+    warp_private_key: `${tunnel.warp_profile_private_key || ""}`,
+    warp_license_key: `${tunnel.warp_profile_license_key || ""}`,
+    tailscale_auth_key: `${tunnel.tailscale_auth_key || ""}`,
+    tailscale_hostname: `${tunnel.tailscale_hostname || ""}`,
+    tailscale_control_url: `${tunnel.tailscale_control_url || TAILSCALE_CONTROL_URL}`,
+    tailscale_accept_routes: tunnel.tailscale_accept_routes === "0" ? "0" : "1",
+    tailscale_exit_node: `${tunnel.tailscale_exit_node || ""}`,
+    accept_server_dns: tunnel.accept_server_dns === "0" ? "0" : "1",
+    tailscale_detour_enabled: tailscaleDetour ? "1" : "0",
+    tailscale_detour_section: tailscaleDetourSectionValue(
+      tailscaleDetour,
+      sectionId
+    ),
+    detour_section: `${tunnel.detour_section || ""}`,
+    endpoint_json: kind === "json" ? `${tunnel.endpoint_json || ""}` : ""
+  };
+  AMNEZIA_KEYS.forEach((key) => {
+    settings[`amnezia_${key}`] = tunnel[`amnezia_${key}`] != null ? `${tunnel[`amnezia_${key}`]}` : "";
+  });
+  return settings;
+}
+function tunnelSettingsKeys() {
+  return [
+    "name",
+    "kind",
+    "address",
+    "private_key",
+    "listen_port",
+    "mtu",
+    "warp_keepalive",
+    "warp_address",
+    "warp_port",
+    "warp_profile_id",
+    "warp_profile_auth_token",
+    "warp_profile_private_key",
+    "warp_profile_license_key",
+    "tailscale_auth_key",
+    "tailscale_hostname",
+    "tailscale_control_url",
+    "tailscale_accept_routes",
+    "tailscale_exit_node",
+    "tailscale_detour_section",
+    "accept_server_dns",
+    "detour_section",
+    "endpoint_json",
+    ...AMNEZIA_KEYS.map((key) => `amnezia_${key}`)
+  ];
+}
+function setsAmneziaParameter(key, value) {
+  const text8 = `${value ?? ""}`.trim();
+  return amneziaParameter(key)?.kind === "flag" ? text8 === "1" : text8 !== "";
+}
+function oneSidedAmneziaEnabled(kind, settings) {
+  return (kind === "wireguard" || kind === "warp") && `${settings.amnezia_enabled || ""}` === "1";
+}
+function dialogValue(map, option2) {
+  return `${option2.formvalue("settings") ?? map.data.get(map.config, "settings", option2.option) ?? ""}`.trim();
+}
+function hasOneSidedAmneziaValues(map, amneziaOptions) {
+  return ONE_SIDED_AMNEZIA_KEYS.some(
+    (key) => !!amneziaOptions[key] && setsAmneziaParameter(key, dialogValue(map, amneziaOptions[key]))
+  );
+}
+function fillGeneratedOneSidedAmnezia(map, amneziaOptions) {
+  const generated = generateAmneziaParameters();
+  ONE_SIDED_AMNEZIA_KEYS.forEach((key) => {
+    if (amneziaOptions[key]) {
+      setModalOptionValue(map, amneziaOptions[key], generated[key]);
+    }
+  });
+}
+function tunnelStorageSettings(settings) {
+  const kind = `${settings.tunnel_type || "wireguard"}`;
+  const storedAmneziaFields = kind === "amneziawg" ? AMNEZIA_KEYS : oneSidedAmneziaEnabled(kind, settings) ? ONE_SIDED_AMNEZIA_KEYS : [];
+  const result = {
+    kind,
+    name: kind === "json" ? "" : `${settings.name || ""}`.trim(),
+    address: normalizeOptionValues(settings.address),
+    private_key: `${settings.private_key || ""}`.trim(),
+    listen_port: `${settings.listen_port || ""}`.trim(),
+    mtu: `${settings.mtu || ""}`.trim(),
+    warp_keepalive: `${settings.warp_keepalive || ""}`.trim(),
+    warp_address: `${settings.warp_address || ""}`.trim(),
+    warp_port: `${settings.warp_port || ""}`.trim(),
+    warp_profile_id: `${settings.warp_profile_id || ""}`.trim(),
+    warp_profile_auth_token: `${settings.warp_auth_token || ""}`.trim(),
+    warp_profile_private_key: `${settings.warp_private_key || ""}`.trim(),
+    warp_profile_license_key: `${settings.warp_license_key || ""}`.trim(),
+    tailscale_auth_key: `${settings.tailscale_auth_key || ""}`.trim(),
+    tailscale_hostname: `${settings.tailscale_hostname || ""}`.trim(),
+    tailscale_control_url: `${settings.tailscale_control_url || ""}`.trim(),
+    // These two have defaults, so they need the kind gate or a WireGuard tunnel stores options it
+    // never showed.
+    tailscale_accept_routes: kind === "tailscale" ? `${settings.tailscale_accept_routes || "1"}` : "",
+    accept_server_dns: SERVER_DNS_TUNNEL_KINDS.includes(kind) ? `${settings.accept_server_dns || "1"}` : "",
+    tailscale_exit_node: `${settings.tailscale_exit_node || ""}`.trim(),
+    tailscale_detour_section: `${settings.tailscale_detour_enabled || ""}` === "1" ? `${settings.tailscale_detour_section || ""}`.trim() : "",
+    // The dialog drops the section with its switch, so a section still held means the switch is on.
+    detour_section: CASCADE_TUNNEL_KINDS.includes(kind) ? `${settings.detour_section || ""}`.trim() : "",
+    endpoint_json: NATIVE_ENDPOINT_KINDS.includes(kind) ? JSON.stringify(tunnelEndpointFromSettings(settings)) : kind === "json" ? `${settings.endpoint_json || ""}`.trim() : ""
+  };
+  AMNEZIA_KEYS.forEach((key) => {
+    result[`amnezia_${key}`] = storedAmneziaFields.includes(key) ? `${settings[`amnezia_${key}`] || ""}`.trim() : "";
+  });
+  return result;
+}
+function createTunnelItem(sectionId, tunnelId, settings) {
+  const itemId = isExistingChildItem(sectionId, tunnelId, "tunnel", "section") ? tunnelId : uci.add(FORKOP_UCI_PACKAGE, "tunnel", tunnelId) || tunnelId;
+  if (uci.get(FORKOP_UCI_PACKAGE, itemId, "section") !== sectionId) {
+    uci.set(FORKOP_UCI_PACKAGE, itemId, "section", sectionId);
+  }
+  const target2 = {};
+  tunnelSettingsKeys().forEach((key) => {
+    target2[key] = Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : "";
+  });
+  applyChildItemSettings(itemId, target2);
+  return itemId;
+}
+function materializeTunnelPeers(tunnelId, values, option2) {
+  const store2 = childPendingSettingsStore(option2, tunnelId);
+  const { itemIds } = materializeChildItems(
+    tunnelId,
+    {
+      typeName: "tunnel_peer",
+      ownerOption: "tunnel",
+      createId: (value) => `${value || ""}`.trim(),
+      stagedSettings: (value) => store2[`${value || ""}`] || null
+    },
+    values
+  );
+  itemIds.forEach((itemId, index) => {
+    uci.set(FORKOP_UCI_PACKAGE, itemId, "order", `${index}`);
+  });
+  cleanupRemovedChildItems(tunnelId, "tunnel_peer", itemIds, "tunnel");
+  clearChildPendingSettings(option2, tunnelId);
+  return itemIds;
+}
+function tunnelPeerFromChild(peerId) {
+  const peer = (uci.sections(FORKOP_UCI_PACKAGE, "tunnel_peer") || []).find(
+    (item) => item[".name"] === `${peerId || ""}`
+  );
+  if (!peer) {
+    return null;
+  }
+  const result = {
+    address: `${peer.address || ""}`.trim(),
+    port: Number(peer.port),
+    public_key: `${peer.public_key || ""}`.trim(),
+    allowed_ips: normalizeOptionValues(peer.allowed_ips)
+  };
+  if (`${peer.pre_shared_key || ""}`.trim()) {
+    result.pre_shared_key = `${peer.pre_shared_key}`.trim();
+  }
+  if (`${peer.persistent_keepalive_interval || ""}`.trim()) {
+    const value = `${peer.persistent_keepalive_interval}`.trim();
+    result.persistent_keepalive_interval = value.includes("-") ? value : Number(value);
+  }
+  return result;
+}
+function tunnelPeerForValue(tunnelId, value, option2) {
+  const peerValue = `${value || ""}`;
+  const saved = tunnelPeerFromChild(peerValue);
+  if (saved) {
+    return saved;
+  }
+  const staged = option2?.pendingChildSettings?.[tunnelId]?.[peerValue];
+  return staged ? wireGuardPeerFromSettings(staged) : null;
+}
+function tunnelEndpointFromSettings(settings, tunnelId, peerOption) {
+  const kind = `${settings.tunnel_type || ""}`;
+  if (kind === "openvpn-client") return openVPNEndpoint(settings);
+  if (kind === "openconnect") return openConnectEndpoint(settings);
+  if (kind === "json") {
+    return parseOutboundJsonObject(settings.endpoint_json);
+  }
+  if (kind === "tailscale") {
+    const endpoint2 = {
+      type: "tailscale",
+      auth_key: `${settings.tailscale_auth_key || ""}`.trim(),
+      hostname: `${settings.tailscale_hostname || ""}`.trim(),
+      control_url: `${settings.tailscale_control_url || TAILSCALE_CONTROL_URL}`.trim(),
+      accept_routes: `${settings.tailscale_accept_routes || ""}` === "1"
+    };
+    const exitNode = `${settings.tailscale_exit_node || ""}`.trim();
+    if (exitNode) {
+      endpoint2.exit_node = exitNode;
+      endpoint2.exit_node_allow_lan_access = true;
+    }
+    if (`${settings.tailscale_detour_enabled || ""}` === "1") {
+      const detour = tailscaleDetourTag(
+        `${settings.tailscale_detour_section || ""}`
+      );
+      if (detour) {
+        endpoint2.detour = detour;
+      }
+    }
+    return endpoint2;
+  }
+  if (kind === "warp") {
+    const endpoint2 = { type: "warp" };
+    if (`${settings.warp_address || ""}`.trim())
+      endpoint2.address = `${settings.warp_address}`.trim();
+    if (`${settings.warp_port || ""}`.trim())
+      endpoint2.port = Number(settings.warp_port);
+    if (`${settings.warp_keepalive || ""}`.trim()) {
+      const value = `${settings.warp_keepalive}`.trim();
+      endpoint2.persistent_keepalive_interval = value.includes("-") ? value : Number(value);
+    }
+    const profile = {};
+    if (`${settings.warp_profile_id || ""}`.trim()) {
+      profile.id = `${settings.warp_profile_id}`.trim();
+    }
+    if (`${settings.warp_auth_token || ""}`.trim()) {
+      profile.auth_token = `${settings.warp_auth_token}`.trim();
+    }
+    if (`${settings.warp_private_key || ""}`.trim()) {
+      profile.private_key = `${settings.warp_private_key}`.trim();
+    }
+    if (`${settings.warp_license_key || ""}`.trim()) {
+      profile.license_key = `${settings.warp_license_key}`.trim();
+    }
+    if (Object.keys(profile).length > 0) {
+      endpoint2.profile = profile;
+    }
+    if (oneSidedAmneziaEnabled(kind, settings)) {
+      const amnezia = tunnelAmneziaSettings(settings, ONE_SIDED_AMNEZIA_KEYS);
+      if (Object.keys(amnezia).length > 0) {
+        endpoint2.amnezia = amnezia;
+      }
+    }
+    return endpoint2;
+  }
+  const peers = L.toArray(settings.peer_ids).map(
+    (value) => tunnelPeerForValue(`${tunnelId ?? ""}`, value, peerOption)
+  ).filter(Boolean);
+  if (peers.length !== L.toArray(settings.peer_ids).filter(Boolean).length)
+    return null;
+  const endpoint = {
+    type: kind,
+    address: normalizeOptionValues(settings.address),
+    private_key: `${settings.private_key || ""}`.trim(),
+    peers
+  };
+  if (`${settings.listen_port || ""}`.trim()) {
+    endpoint.listen_port = Number(settings.listen_port);
+  }
+  if (`${settings.mtu || ""}`.trim()) {
+    endpoint.mtu = Number(settings.mtu);
+  }
+  if (kind === "amneziawg") {
+    endpoint.amnezia = tunnelAmneziaSettings(settings);
+  } else if (oneSidedAmneziaEnabled(kind, settings)) {
+    const amnezia = tunnelAmneziaSettings(settings, ONE_SIDED_AMNEZIA_KEYS);
+    if (Object.keys(amnezia).length > 0) {
+      endpoint.amnezia = amnezia;
+    }
+  }
+  return endpoint;
+}
+function tunnelAmneziaSettings(settings, fields = AMNEZIA_KEYS) {
+  const amnezia = {};
+  fields.forEach((key) => {
+    const value = `${settings[`amnezia_${key}`] || ""}`.trim();
+    if (!value) return;
+    amnezia[key] = amneziaJsonValue(key, value);
+  });
+  return amnezia;
+}
+function wireGuardPeerFromSettings(settings) {
+  const peer = {
+    address: `${settings.address || ""}`.trim(),
+    port: Number(settings.port),
+    public_key: `${settings.public_key || ""}`.trim(),
+    allowed_ips: normalizeOptionValues(settings.allowed_ips)
+  };
+  if (`${settings.pre_shared_key || ""}`.trim()) {
+    peer.pre_shared_key = `${settings.pre_shared_key}`.trim();
+  }
+  if (`${settings.persistent_keepalive_interval || ""}`.trim()) {
+    const value = `${settings.persistent_keepalive_interval}`.trim();
+    peer.persistent_keepalive_interval = value.includes("-") ? value : Number(value);
+  }
+  return peer;
+}
+function wireGuardPeerListItemLabel(tunnelId, value, option2) {
+  const peer = tunnelPeerForValue(tunnelId, value, option2);
+  return textE(
+    "span",
+    { class: "fkp-dynlist-label" },
+    wireGuardPeerDisplayNameFromObject(peer)
+  );
+}
+function applyImportedTunnelEndpoint(map, fields, endpoint) {
+  const importedAmnezia = endpoint.amnezia || {};
+  const amneziaKeys = Object.keys(importedAmnezia);
+  const twoSided = amneziaKeys.some(
+    (key) => !ONE_SIDED_AMNEZIA_KEYS.includes(key)
+  );
+  setModalOptionValue(map, fields.type, twoSided ? "amneziawg" : "wireguard");
+  setModalOptionValue(
+    map,
+    fields.amneziaEnabled,
+    !twoSided && amneziaKeys.length > 0 ? "1" : "0"
+  );
+  setModalOptionValue(map, fields.address, endpoint.address || []);
+  setModalOptionValue(map, fields.privateKey, endpoint.private_key || "");
+  setModalOptionValue(map, fields.listenPort, endpoint.listen_port || "");
+  setModalOptionValue(map, fields.mtu, endpoint.mtu || "");
+  const peerStore = childPendingSettingsStore(fields.peers, fields.tunnelId);
+  const peerIds = (endpoint.peers || []).map(
+    (peer) => {
+      const id = nextSectionId("tunnel_peer");
+      peerStore[id] = {
+        address: `${peer.address || ""}`.trim(),
+        port: peer.port != null ? `${peer.port}` : "",
+        public_key: `${peer.public_key || ""}`.trim(),
+        pre_shared_key: `${peer.pre_shared_key || ""}`.trim(),
+        allowed_ips: normalizeOptionValues(peer.allowed_ips),
+        persistent_keepalive_interval: peer.persistent_keepalive_interval != null ? `${peer.persistent_keepalive_interval}` : ""
+      };
+      return id;
+    }
+  );
+  setModalOptionValue(map, fields.peers, peerIds);
+  AMNEZIA_KEYS.forEach((key) => {
+    setModalOptionValue(
+      map,
+      fields.amnezia[key],
+      typeof importedAmnezia[key] === "boolean" ? importedAmnezia[key] ? "1" : "0" : `${importedAmnezia[key] ?? ""}`
+    );
+  });
+  map.checkDepends();
+}
+function wireGuardPeerDisplayNameFromObject(peer) {
+  if (!peer) {
+    return _("WireGuard peer");
+  }
+  const address = `${peer.address || ""}`.trim();
+  const port2 = Number(peer.port);
+  return address && Number.isInteger(port2) ? `${address}:${port2}` : address || _("WireGuard peer");
+}
+
+// src/forkop/tabs/sections/outboundNames.ts
+var providerServerNames = null;
+var providerServerNamesAt = 0;
+var providerServerNamesInflight = null;
+var PROVIDER_SERVER_NAMES_RETRY_MS = 5e3;
+function forgetOutboundNameChoices() {
+  providerServerNames = null;
+  providerServerNamesAt = 0;
+}
+var outboundNameSourceOptions = /* @__PURE__ */ new Map();
+var liveChoiceRefreshers = /* @__PURE__ */ new Map();
+function providerServerNameMap(value) {
+  const result = /* @__PURE__ */ new Map();
+  Object.entries(plainObject(plainObject(value).providers)).forEach(
+    ([providerTag, provider]) => {
+      const { proxies, filterCandidates } = plainObject(provider);
+      const runtimePrefix = `${providerTag}/`;
+      const names = [];
+      (Array.isArray(proxies) ? proxies : []).forEach((proxy) => {
+        proxy = plainObject(proxy);
+        const type = `${proxy.type || ""}`.toLowerCase();
+        if (["selector", "urltest", "fallback"].includes(type)) {
+          return;
+        }
+        let name = `${proxy.name || ""}`.trim();
+        if (name.startsWith(runtimePrefix)) {
+          name = name.slice(runtimePrefix.length);
+        }
+        if (name) {
+          names.push(name);
+        }
+      });
+      result.set(providerTag, {
+        imported: names,
+        filterCandidates: (Array.isArray(filterCandidates) ? filterCandidates : []).map((name) => `${name || ""}`.trim()).filter(Boolean)
+      });
+    }
+  );
+  return result;
+}
+function loadProviderServerNames() {
+  if (providerServerNamesInflight) {
+    return providerServerNamesInflight;
+  }
+  providerServerNamesInflight = getClashApiProxyProviders().then(
+    (response) => response.success ? providerServerNameMap(response.data) : /* @__PURE__ */ new Map()
+  ).catch(() => /* @__PURE__ */ new Map()).then((names) => {
+    providerServerNames = names;
+    providerServerNamesAt = Date.now();
+    refreshAllLiveChoiceWidgets();
+  }).finally(() => {
+    providerServerNamesInflight = null;
+  });
+  return providerServerNamesInflight;
+}
+function subscriptionProviderTag(section_id, itemId) {
+  const loaded = uci.state.values[FORKOP_UCI_PACKAGE] || {};
+  if (!loaded[itemId] || !isExistingChildItem(section_id, itemId, "subscription_url")) {
+    return "";
+  }
+  const tag = `${loaded[itemId].tag || ""}`.trim();
+  const label = `${loaded[section_id]?.label || section_id}`.trim();
+  return tag ? `${label}/${tag}` : "";
+}
+function subscriptionServerNames(section_id, itemIds, kind) {
+  const providerTags = itemIds.map((itemId) => subscriptionProviderTag(section_id, itemId)).filter(Boolean);
+  if (providerTags.some((tag) => !providerServerNames?.get(tag)?.[kind].length) && Date.now() - providerServerNamesAt >= PROVIDER_SERVER_NAMES_RETRY_MS) {
+    void loadProviderServerNames();
+  }
+  return providerTags.flatMap(
+    (tag) => providerServerNames?.get(tag)?.[kind] || []
+  );
+}
+function configureLiveDynamicListChoices(option2, getChoices, getRefreshSectionId = (section_id) => section_id) {
+  option2.renderWidget = function(section_id, _option_index, cfgvalue) {
+    const refreshSectionId = `${getRefreshSectionId(section_id) || section_id}`.trim();
+    const values = L.toArray(cfgvalue != null ? cfgvalue : this.default);
+    const choices = getChoices(section_id);
+    const labels = {};
+    choices.forEach((choice) => {
+      labels[choice.value] = choice.label;
+    });
+    refreshOptionChoices(this, choices);
+    let choiceSignature = JSON.stringify(
+      choices.map((choice) => [choice.value, choice.label])
+    );
+    const widget = new ui.DynamicList(values, labels, {
+      id: this.cbid(section_id),
+      sort: this.keylist,
+      allowduplicates: this.allowduplicates,
+      optional: this.optional || this.rmempty,
+      datatype: this.datatype,
+      placeholder: this.placeholder,
+      validate: L.bind(this.validate, this, section_id),
+      disabled: this.readonly != null ? this.readonly : this.map.readonly
+    });
+    const node = widget.render();
+    const refreshChoices = () => {
+      if (!node.isConnected) {
+        return false;
+      }
+      const currentChoices = getChoices(section_id);
+      const currentLabels = {};
+      currentChoices.forEach((choice) => {
+        currentLabels[choice.value] = choice.label;
+      });
+      const currentSignature = JSON.stringify(
+        currentChoices.map((choice) => [choice.value, choice.label])
+      );
+      if (currentSignature === choiceSignature) {
+        return;
+      }
+      choiceSignature = currentSignature;
+      refreshOptionChoices(this, currentChoices);
+      widget.choices = currentLabels;
+      widget.clearChoices();
+      widget.addChoices(
+        currentChoices.map((choice) => choice.value),
+        currentLabels
+      );
+      return true;
+    };
+    const refreshBeforeOpening = (event) => {
+      if (event.target && event.target.closest(".add-item")) {
+        refreshChoices();
+      }
+    };
+    node.addEventListener("mousedown", refreshBeforeOpening, true);
+    node.addEventListener("focusin", refreshBeforeOpening, true);
+    if (!liveChoiceRefreshers.has(refreshSectionId)) {
+      liveChoiceRefreshers.set(refreshSectionId, /* @__PURE__ */ new Set());
+    }
+    liveChoiceRefreshers.get(refreshSectionId).add(refreshChoices);
+    return node;
+  };
+}
+function outboundNameChoiceItems(names) {
+  return Array.from(
+    new Set(names.map((name) => `${name || ""}`.trim()).filter(Boolean)),
+    (value) => ({ value, label: value })
+  );
+}
+function currentOutboundNameChoices(section_id) {
+  return outboundNameChoiceItems([
+    ...currentDraftOutboundNames(section_id),
+    ...subscriptionServerNames(
+      section_id,
+      currentSourceOptionValues(section_id, "subscription_url"),
+      "imported"
+    )
+  ]);
+}
+function currentSubscriptionOutboundNameChoices(section_id, itemId) {
+  return outboundNameChoiceItems(
+    subscriptionServerNames(section_id, [itemId], "filterCandidates")
+  );
+}
+function currentSourceOptionValues(section_id, optionName) {
+  const liveValues = currentLiveDynamicListValues(section_id, optionName);
+  if (liveValues != null) {
+    return liveValues;
+  }
+  const option2 = outboundNameSourceOptions.get(optionName);
+  if (option2 && typeof option2.formvalue === "function") {
+    try {
+      const value = option2.formvalue(section_id);
+      if (value != null) {
+        return normalizeDynamicListItems(value);
+      }
+    } catch (_error) {
+    }
+  }
+  return option2?.childType ? getChildItemIds(section_id, option2.childType) : getConfigListValues(section_id, optionName);
+}
+function currentLiveDynamicListValues(section_id, optionName) {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  const option2 = outboundNameSourceOptions.get(optionName);
+  const trackedWidget = option2?.liveDynamicListNodes?.get(section_id);
+  let widget;
+  if (trackedWidget) {
+    if (trackedWidget.isConnected === false) {
+      return null;
+    }
+    widget = trackedWidget;
+  } else {
+    widget = document.getElementById(
+      `cbid.${FORKOP_UCI_PACKAGE}.${section_id}.${optionName}`
+    );
+  }
+  if (!widget) {
+    return null;
+  }
+  const values = Array.from(
+    widget.querySelectorAll('.item > input[type="hidden"]')
+  ).map((input) => `${input.value || ""}`.trim()).filter(Boolean);
+  const pendingInput = widget.querySelector(
+    '.add-item > input[type="text"]'
+  );
+  const pendingValue = `${pendingInput && pendingInput.value || ""}`.trim();
+  if (pendingValue && !pendingInput.classList.contains("cbi-input-invalid") && !values.includes(pendingValue)) {
+    values.push(pendingValue);
+  }
+  return values;
+}
+var GROUP_OUTBOUND_TYPES = [
+  "selector",
+  "urltest",
+  "fallback",
+  "dns",
+  "block"
+];
+function currentGroupNames(section_id, optionName, typeName) {
+  const listOption = outboundNameSourceOptions.get(optionName);
+  const store2 = listOption ? childPendingSettingsStore(listOption, section_id) : {};
+  return currentSourceOptionValues(section_id, optionName).map((value) => {
+    const itemValue = `${value || ""}`.trim();
+    return itemValue ? `${store2[itemValue]?.name || childItemInputValue(section_id, itemValue, typeName, "name") || itemValue}`.trim() : "";
+  }).filter(Boolean);
+}
+function sectionChildNames(section_id) {
+  const result = [];
+  const add = (kind, name, member = true, value = "") => {
+    const normalized = `${name || ""}`.trim();
+    if (normalized) {
+      result.push({ kind, name: normalized, member, value });
+    }
+  };
+  currentSourceOptionValues(section_id, "connection_link").forEach(
+    (value, index) => add(
+      "link",
+      (isExistingChildItem(section_id, value, "connection_link") ? uci.get(FORKOP_UCI_PACKAGE, value, "name") : "") || getProxyUrlName(value) || `Node #${index + 1}`
+    )
+  );
+  currentSourceOptionValues(section_id, "interfaces").forEach(
+    (itemId) => {
+      const interfaceName = childItemInputValue(
+        section_id,
+        itemId,
+        "section_interface",
+        "name"
+      ).trim();
+      const option2 = outboundNameSourceOptions.get("interfaces");
+      const staged = childPendingSettingsStore(option2, section_id)[interfaceName];
+      add(
+        "interface",
+        staged?.display_name || (isExistingChildItem(section_id, itemId, "section_interface") ? uci.get(FORKOP_UCI_PACKAGE, itemId, "display_name") : "") || interfaceName,
+        true,
+        interfaceName
+      );
+    }
+  );
+  currentSourceOptionValues(section_id, "tunnels").forEach(
+    (value) => add("tunnel", tunnelDisplayName(section_id, `${value ?? ""}`))
+  );
+  currentSourceOptionValues(section_id, "outbound_jsons").forEach(
+    (value, index) => {
+      const outbound = parseOutboundJsonObject(value);
+      const type = `${outbound?.type || ""}`.trim().toLowerCase();
+      add(
+        "json",
+        outboundJsonDisplayTag(value) || `JSON outbound #${index + 1}`,
+        !GROUP_OUTBOUND_TYPES.includes(type)
+      );
+    }
+  );
+  currentGroupNames(section_id, "urltest", "urltest").forEach(
+    (name) => add("urltest", name, false)
+  );
+  currentGroupNames(section_id, "fallback_group", "fallback_group").forEach(
+    (name) => add("fallback", name, false)
+  );
+  return result;
+}
+function nextSectionChildName(section_id, prefix) {
+  return nextNumberedName(
+    prefix,
+    sectionChildNames(section_id).map((child) => child.name)
+  );
+}
+function currentDraftOutboundNames(section_id) {
+  return sectionChildNames(section_id).filter((child) => child.member).map((child) => child.name);
+}
+function validateSectionChildName(section_id, kind, value, own) {
+  const name = `${value || ""}`.trim();
+  if (name.includes("/")) {
+    return message.slashInName();
+  }
+  return sectionChildNames(section_id).some(
+    (child) => child.name === name && (child.kind !== kind || own !== void 0 && child.value !== own)
+  ) ? message.nameTaken() : true;
+}
+function validateSectionChildListName(section_id, kind, widget, itemNode, value) {
+  const unique = validateUniqueDynamicListItemName(widget, itemNode, value);
+  return unique === true ? validateSectionChildName(section_id, kind, value) : unique;
+}
+function currentUrlTestNameChoices(section_id) {
+  return Array.from(
+    new Set(currentGroupNames(section_id, "urltest", "urltest"))
+  ).map((name) => ({ value: name, label: name }));
+}
+function addUrlTestMemberOption(itemSection, parentSectionForItem, modes) {
+  const option2 = itemSection.option(
+    form.DynamicList,
+    "include_groups",
+    _("Add URLTest"),
+    _("The group joins as the single node it has selected")
+  );
+  modes.map((mode) => mode.value).filter((mode) => mode !== "direct").forEach((mode) => option2.depends("server_filter_mode", mode));
+  option2.rmempty = true;
+  option2.placeholder = _("-- Select --");
+  option2.load = function(itemId) {
+    const values = normalizeOptionValues(
+      optionMapValue(this, itemId, "include_groups")
+    );
+    refreshOptionChoices(
+      this,
+      currentUrlTestNameChoices(parentSectionForItem(itemId))
+    );
+    return values;
+  };
+  configureLiveDynamicListChoices(
+    option2,
+    (itemId) => currentUrlTestNameChoices(parentSectionForItem(itemId)),
+    parentSectionForItem
+  );
+  return option2;
+}
+function refreshLiveChoiceWidgets(section_id) {
+  const refreshers = liveChoiceRefreshers.get(section_id);
+  if (!refreshers) {
+    return;
+  }
+  refreshers.forEach((refresh) => {
+    if (refresh() === false) {
+      refreshers.delete(refresh);
+    }
+  });
+  if (refreshers.size === 0) {
+    liveChoiceRefreshers.delete(section_id);
+  }
+}
+function refreshAllLiveChoiceWidgets() {
+  Array.from(liveChoiceRefreshers.keys()).forEach(refreshLiveChoiceWidgets);
+}
+
+// src/forkop/tabs/sections/providers.ts
+function providerTypeChoices() {
+  return [
+    ["vless", "VLESS"],
+    ["vmess", "VMess"],
+    ["trojan", "Trojan"],
+    ["shadowsocks", "Shadowsocks"],
+    ["hysteria2", "Hysteria2"],
+    ["hysteria", "Hysteria"],
+    ["tuic", "TUIC"],
+    ["anytls", "AnyTLS"],
+    ["naive", "NaiveProxy"],
+    ["mieru", "Mieru"],
+    ["snell", "Snell"],
+    ["shadowtls", "ShadowTLS"],
+    ["trusttunnel", "TrustTunnel"],
+    ["ssh", "SSH"],
+    ["tor", "Tor"],
+    ["socks", "SOCKS"],
+    ["http", "HTTP"]
+  ].map(([value, label]) => ({ value, label }));
+}
+function groupTypeChoices() {
+  return [
+    ...providerTypeChoices(),
+    ...[
+      ["wireguard", "WireGuard"],
+      ["amneziawg", "AmneziaWG"],
+      ["warp", "WARP"],
+      ["tailscale", "Tailscale"],
+      ["openvpn-client", "OpenVPN"],
+      ["openconnect", "OpenConnect"],
+      ["direct", _("Network interface")]
+    ].map(([value, label]) => ({ value, label }))
+  ];
+}
+
+// src/forkop/tabs/sections/serverFilters.ts
+function syncServerFilterFields(sharedFields, sourceMode, itemId) {
+  const sourceFields = sharedFields[sourceMode];
+  if (!sourceFields) {
+    return;
+  }
+  Object.entries(sourceFields).forEach(([storageKey, sourceField]) => {
+    const sourceElement = sourceField.getUIElement(itemId);
+    if (!sourceElement || typeof sourceElement.getValue !== "function") {
+      return;
+    }
+    Object.values(sharedFields).forEach((fields) => {
+      const targetElement = fields[storageKey]?.getUIElement(itemId);
+      if (targetElement && typeof targetElement.setValue === "function") {
+        targetElement.setValue(sourceElement.getValue());
+      }
+    });
+  });
+}
+function sharedServerFilterDescriptions() {
+  return {
+    includeRegexDescription: _(
+      "Servers whose names match the regular expression"
+    ),
+    excludeRegexDescription: _(
+      "Remove servers whose names match the regular expression"
+    ),
+    whitelistExcludeServersDescription: _(
+      "Remove servers from the selection above"
+    )
+  };
+}
+function groupServerFilterDescriptions() {
+  return Object.assign(sharedServerFilterDescriptions(), {
+    includeServersDescription: _("The servers that end up in the group"),
+    blacklistExcludeServersDescription: _(
+      "The servers that do not end up in the group"
+    ),
+    excludeTypesDescription: _(
+      "Servers of these protocols do not end up in the group"
+    )
+  });
+}
+function subscriptionServerFilterDescriptions() {
+  return Object.assign(sharedServerFilterDescriptions(), {
+    includeServersDescription: _("The servers that are imported"),
+    blacklistExcludeServersDescription: _("The servers that are not imported"),
+    excludeTypesDescription: _("Servers of these protocols are not imported")
+  });
+}
+function missingFilterSelectionMessage(modeOption, itemId) {
+  if (modeOption.formvalue(itemId) !== "include") {
+    return null;
+  }
+  return ["include_outbounds", "include_regex", "include_groups"].some(
+    (optionName) => normalizeDynamicListItems(
+      modalOptionFormValue(modeOption.map, itemId, optionName)
+    ).length > 0
+  ) ? null : _("Select a server or set a pattern");
+}
+function addServerFilterOptions(itemSection, parentSectionForItem, options = {}) {
+  const modes = Array.isArray(options.modes) ? options.modes : [];
+  const o = itemSection.option(
+    form.ListValue,
+    "server_filter_mode",
+    options.modeLabel,
+    options.modeDescription
+  );
+  modes.forEach((mode) => o.value(mode.value, mode.label));
+  o.default = options.defaultMode || "all";
+  o.rmempty = false;
+  const modeOption = o;
+  const sharedFields = {};
+  [
+    [
+      "include_outbounds",
+      "include_outbounds",
+      _("Include servers"),
+      options.includeServersDescription,
+      null,
+      ["include"]
+    ],
+    [
+      "include_regex",
+      "include_regex",
+      _("Include by pattern"),
+      options.includeRegexDescription,
+      validateRegex,
+      ["include"]
+    ],
+    [
+      "_blacklist_exclude_outbounds",
+      "exclude_outbounds",
+      _("Exclude servers"),
+      options.blacklistExcludeServersDescription,
+      null,
+      ["exclude"]
+    ],
+    [
+      "_blacklist_exclude_types",
+      "exclude_types",
+      _("Exclude types"),
+      options.excludeTypesDescription,
+      null,
+      ["exclude"]
+    ],
+    [
+      "_blacklist_exclude_regex",
+      "exclude_regex",
+      _("Exclude by pattern"),
+      options.excludeRegexDescription,
+      validateRegex,
+      ["exclude"]
+    ],
+    [
+      "_whitelist_exclude_outbounds",
+      "exclude_outbounds",
+      _("Exclude servers"),
+      options.whitelistExcludeServersDescription,
+      null,
+      ["include"]
+    ],
+    [
+      "_whitelist_exclude_types",
+      "exclude_types",
+      _("Exclude types"),
+      options.excludeTypesDescription,
+      null,
+      ["include"]
+    ],
+    [
+      "_whitelist_exclude_regex",
+      "exclude_regex",
+      _("Exclude by pattern"),
+      options.excludeRegexDescription,
+      validateRegex,
+      ["include"]
+    ]
+  ].forEach(
+    ([key, storageKey, label, description, validator, visibleModes]) => {
+      const isList = storageKey.endsWith("_outbounds") || storageKey === "exclude_types";
+      const field2 = itemSection.option(
+        isList ? form.DynamicList : form.Value,
+        key,
+        label,
+        description
+      );
+      (visibleModes || []).forEach(
+        (mode) => field2.depends("server_filter_mode", mode)
+      );
+      field2.rmempty = true;
+      if (key !== storageKey) {
+        field2.ucioption = storageKey;
+        field2.retain = true;
+        const mode = (visibleModes || [])[0];
+        if (mode) {
+          if (!sharedFields[mode]) {
+            sharedFields[mode] = {};
+          }
+          sharedFields[mode][storageKey] = field2;
+        }
+      }
+      if (storageKey === "exclude_types") {
+        const choices = options.groupContext ? groupTypeChoices() : providerTypeChoices();
+        field2.load = function(itemId) {
+          const values = normalizeOptionValues(
+            optionMapValue(this, itemId, storageKey)
+          );
+          refreshOptionChoices(this, coreFilterTypeChoices(choices, values));
+          return values;
+        };
+        field2.placeholder = _("-- Select --");
+      }
+      if (storageKey.endsWith("_outbounds")) {
+        field2.load = function(itemId) {
+          return normalizeOptionValues(
+            optionMapValue(this, itemId, storageKey)
+          );
+        };
+        field2.placeholder = _("-- Select --");
+        configureLiveDynamicListChoices(
+          field2,
+          (itemId) => typeof options.ownerId === "function" ? currentSubscriptionOutboundNameChoices(
+            parentSectionForItem(itemId),
+            options.ownerId()
+          ) : currentOutboundNameChoices(parentSectionForItem(itemId)),
+          parentSectionForItem
+        );
+      }
+      if (validator) {
+        field2.validate = function(_itemId, value) {
+          return validator(value);
+        };
+      }
+    }
+  );
+  const modeOptionParse = modeOption.parse;
+  modeOption.parse = function(itemId) {
+    const message2 = missingFilterSelectionMessage(this, itemId);
+    if (message2) {
+      return Promise.reject(new TypeError(message2));
+    }
+    return modeOptionParse.call(this, itemId);
+  };
+  let activeMode = optionMapValue(modeOption, "settings", "server_filter_mode") || modeOption.default;
+  modeOption.onchange = function(_event, itemId, value) {
+    syncServerFilterFields(sharedFields, `${activeMode ?? ""}`, itemId);
+    activeMode = value;
+  };
+}
+
+// src/forkop/tabs/sections/urltest.ts
+function urlTestInterruptModeOptions() {
+  return [
+    {
+      value: "off",
+      label: _("Never"),
+      description: _("Never: keep all active connections.")
+    },
+    {
+      value: "dead",
+      label: _("On failed server"),
+      description: _(
+        "On failed server: drop TCP, QUIC, and UDP connections on servers that failed health checks."
+      )
+    },
+    {
+      value: "degraded",
+      label: _("On failed and slow servers (TCP/QUIC)"),
+      description: _(
+        "On failed and slow servers (TCP/QUIC): drop all connections on failed servers, plus TCP and QUIC on slow servers while keeping non-QUIC UDP calls alive."
+      )
+    },
+    {
+      value: "all",
+      label: _("On any switch"),
+      description: _(
+        "On any switch: drop every active group connection on any server change."
+      )
+    }
+  ];
+}
+function normalizeUrlTestInterruptMode(value) {
+  if (value === true) {
+    return "all";
+  }
+  const normalized = `${value ?? ""}`.trim();
+  if (normalized === "dead" || normalized === "degraded") {
+    return normalized;
+  }
+  if (normalized === "1" || normalized === "true" || normalized === "all") {
+    return "all";
+  }
+  return "off";
+}
+function validateUrlTestTolerance(value) {
+  const normalized = `${value ?? ""}`.trim();
+  if (!normalized) {
+    return message.required();
+  }
+  return /^[0-9]+$/.test(normalized) && Number(normalized) <= 1e4 ? true : message.wholeNumber(0, 1e4);
+}
+function urlTestSettingsKeys() {
+  return [
+    "name",
+    "check_interval",
+    "tolerance",
+    "testing_url",
+    "expected_status",
+    "idle_timeout",
+    "interrupt_exist_connections",
+    "server_filter_mode",
+    "include_outbounds",
+    "include_regex",
+    "exclude_outbounds",
+    "exclude_types",
+    "exclude_regex",
+    "bandwidth_enabled",
+    "bandwidth_url",
+    "bandwidth_interval",
+    "bandwidth_timeout",
+    "bandwidth_sample_mib",
+    "bandwidth_minimum_mbps",
+    "bandwidth_confirmations",
+    "bandwidth_strategy",
+    "bandwidth_speed_tolerance",
+    "bandwidth_adaptive",
+    "bandwidth_selected_interval"
+  ];
+}
+function urlTestChildDefaults() {
+  return {
+    check_interval: "3m",
+    tolerance: "50",
+    testing_url: "https://www.gstatic.com/generate_204",
+    expected_status: "*",
+    idle_timeout: "30m",
+    interrupt_exist_connections: "off",
+    server_filter_mode: "all",
+    bandwidth_enabled: "0",
+    bandwidth_url: "https://proof.ovh.net/files/100Mb.dat",
+    bandwidth_interval: "6h",
+    bandwidth_timeout: "10s",
+    bandwidth_sample_mib: "32",
+    bandwidth_minimum_mbps: "0",
+    bandwidth_confirmations: "2",
+    bandwidth_strategy: "throughput",
+    bandwidth_speed_tolerance: "20",
+    bandwidth_adaptive: "0",
+    bandwidth_selected_interval: "10m"
+  };
+}
+function defaultUrlTestSettings(name) {
+  return { name: `${name || ""}`, ...urlTestChildDefaults() };
+}
+function addUrlTestItemOptions(itemSection, options = {}) {
+  const parentSectionForItem = typeof options.parentSectionId === "function" ? options.parentSectionId : parentSectionIdForItem;
+  let o = itemSection.option(form.Value, "name", _("Group name"));
+  o.load = function(itemId) {
+    return optionMapValue(this, itemId, "name") || "";
+  };
+  o.validate = childItemNameCheck(options);
+  o = itemSection.option(
+    form.DynamicList,
+    "testing_url",
+    _("Check URL"),
+    _("Latency measurement for every server")
+  );
+  o.default = "https://www.gstatic.com/generate_204";
+  o.cfgvalue = function(itemId) {
+    return normalizeDynamicListItems(
+      optionMapValue(this, itemId, "testing_url")
+    );
+  };
+  LATENCY_TEST_URL_OPTIONS.forEach((value) => o.value(value));
+  o.validate = function(_itemId, value) {
+    return validateUrlField(value);
+  };
+  addExpectedStatusOption(itemSection);
+  o = itemSection.option(
+    form.Value,
+    "check_interval",
+    _("Check interval"),
+    _("How often every server of the group is checked")
+  );
+  o.default = "3m";
+  o.validate = function(_itemId, value) {
+    return validateRequiredSingBoxDuration(value);
+  };
+  o = itemSection.option(
+    form.Value,
+    "tolerance",
+    _("Latency difference"),
+    _("Switching threshold in ms at which to move to a faster server")
+  );
+  o.default = "50";
+  o.validate = function(_itemId, value) {
+    return validateUrlTestTolerance(value);
+  };
+  addGroupHealthCheckTailOptions(itemSection, "30m", "check_interval", false);
+  const interruptOption = itemSection.option(
+    form.ListValue,
+    "interrupt_exist_connections",
+    _("Interrupt connections"),
+    _(
+      "Controls which active connections are dropped when the group changes server."
+    )
+  );
+  const interruptModes = urlTestInterruptModeOptions();
+  interruptModes.forEach(
+    ({ value, label }) => interruptOption.value(value, label)
+  );
+  interruptOption.default = "off";
+  interruptOption.rmempty = false;
+  interruptOption.load = function(itemId) {
+    return normalizeUrlTestInterruptMode(
+      optionMapValue(this, itemId, "interrupt_exist_connections")
+    );
+  };
+  const interruptTooltip = interruptModes.map(({ description }) => description).join("\n");
+  const renderInterruptWidget = interruptOption.renderWidget;
+  if (typeof renderInterruptWidget === "function") {
+    interruptOption.renderWidget = function(sectionId, optionIndex, cfgvalue) {
+      const node = renderInterruptWidget.call(
+        this,
+        sectionId,
+        optionIndex,
+        cfgvalue
+      );
+      if (node && typeof node.setAttribute === "function") {
+        node.setAttribute("title", interruptTooltip);
+      }
+      return node;
+    };
+  }
+  o = itemSection.option(
+    form.Flag,
+    "bandwidth_enabled",
+    _("Qualify servers by download speed"),
+    _(
+      "Download tests consume traffic. The selection policy controls speed ranking and latency. Results reset when the core restarts."
+    )
+  );
+  o.default = "0";
+  o.rmempty = false;
+  const strategyOption = itemSection.option(
+    form.ListValue,
+    "bandwidth_strategy",
+    _("Speed selection policy")
+  );
+  strategyOption.value("qualify", _("Qualify by speed, choose by latency"));
+  strategyOption.value(
+    "throughput",
+    _("Rank by speed, use latency for similar speeds")
+  );
+  strategyOption.default = "throughput";
+  strategyOption.retain = true;
+  strategyOption.depends("bandwidth_enabled", "1");
+  o = itemSection.option(
+    form.Flag,
+    "bandwidth_adaptive",
+    _("Adaptive speed checks")
+  );
+  o.default = "0";
+  o.rmempty = false;
+  o.retain = true;
+  o.depends("bandwidth_enabled", "1");
+  o = itemSection.option(form.Value, "bandwidth_url", _("Download URL"));
+  o.default = "https://proof.ovh.net/files/100Mb.dat";
+  o.retain = true;
+  o.depends("bandwidth_enabled", "1");
+  o.validate = function(_itemId, value) {
+    const valid = validateUrlField(value);
+    if (valid !== true) return valid;
+    return !/^https?:\/\/[^/]*@|#/i.test(`${value}`) || _("Use an HTTP(S) URL without credentials or fragment");
+  };
+  for (const [key, label, defaultValue] of [
+    ["bandwidth_interval", _("Speed test interval"), "6h"],
+    ["bandwidth_timeout", _("Speed test timeout"), "10s"],
+    ["bandwidth_selected_interval", _("Selected server test interval"), "10m"]
+  ]) {
+    o = itemSection.option(form.Value, key, label);
+    o.default = defaultValue;
+    o.retain = true;
+    o.depends("bandwidth_enabled", "1");
+    o.validate = function(_itemId, value) {
+      return validateRequiredSingBoxDuration(value);
+    };
+  }
+  for (const [key, label, defaultValue, maximum] of [
+    ["bandwidth_speed_tolerance", _("Similar-speed tolerance (%)"), "20", 100],
+    ["bandwidth_sample_mib", _("Download limit per server (MiB)"), "32", 512],
+    [
+      "bandwidth_confirmations",
+      _("Consecutive results before admission or removal"),
+      "2",
+      10
+    ]
+  ]) {
+    o = itemSection.option(form.Value, key, label);
+    o.default = defaultValue;
+    o.retain = true;
+    o.depends("bandwidth_enabled", "1");
+    o.validate = function(_itemId, value) {
+      return /^[0-9]+$/.test(`${value}`) && Number(value) >= 1 && Number(value) <= maximum ? true : message.wholeNumber(1, maximum);
+    };
+  }
+  const minimumMbpsOption = itemSection.option(
+    form.Value,
+    "bandwidth_minimum_mbps",
+    _("Minimum download speed (Mbps)"),
+    _(
+      "0 disables the minimum speed floor in speed-ranking mode. Requires at least 1 in qualify mode."
+    )
+  );
+  minimumMbpsOption.default = "0";
+  minimumMbpsOption.retain = true;
+  minimumMbpsOption.depends("bandwidth_enabled", "1");
+  minimumMbpsOption.validate = function(itemId, value) {
+    const minimum = currentOptionValue(this, itemId, "bandwidth_strategy") === "qualify" ? 1 : 0;
+    return /^[0-9]+$/.test(`${value}`) && Number(value) >= minimum && Number(value) <= 1e5 ? true : message.wholeNumber(minimum, 1e5);
+  };
+  strategyOption.onchange = (_ev, itemId) => window.setTimeout(
+    () => minimumMbpsOption.triggerValidation(itemId || "settings"),
+    0
+  );
+  addServerFilterOptions(itemSection, parentSectionForItem, {
+    groupContext: true,
+    modeLabel: _("Server filter"),
+    modeDescription: _("Which servers end up in the group"),
+    modes: [
+      { value: "all", label: _("All servers") },
+      { value: "exclude", label: _("All except selected") },
+      { value: "include", label: _("Only selected") }
+    ],
+    ...groupServerFilterDescriptions()
+  });
+}
+function showUrlTestSettingsModal(_section_id, itemValue, option2, widget, itemNode, context = {}) {
+  const defaultName = context.adding ? nextSectionChildName(_section_id, "URLTest") : "";
+  const existingItemId = `${itemValue || ""}`.trim();
+  const legacyQualifyFloor = isExistingChildItem(_section_id, existingItemId, "urltest") && uci.get(FORKOP_UCI_PACKAGE, existingItemId, "bandwidth_strategy") === "qualify" && uci.get(FORKOP_UCI_PACKAGE, existingItemId, "bandwidth_minimum_mbps") == null;
+  return showChildItemSettingsModal(_section_id, itemValue, option2, {
+    typeName: "urltest",
+    valueOption: "name",
+    keys: urlTestSettingsKeys(),
+    itemNode,
+    defaults: () => {
+      const defaults = defaultUrlTestSettings(defaultName);
+      if (legacyQualifyFloor) {
+        defaults.bandwidth_minimum_mbps = "50";
+      }
+      return defaults;
+    },
+    addOptions: addUrlTestItemOptions,
+    validateName: (value) => validateSectionChildListName(
+      _section_id,
+      "urltest",
+      widget,
+      itemNode,
+      value
+    ),
+    title: (name) => {
+      const normalized = `${name || ""}`.trim();
+      return !normalized || /^urltest-[a-z0-9]+-\d+$/.test(normalized) ? _("URLTest settings") : _("URLTest: %s").format(normalized);
+    },
+    afterSave: (itemId, inputValue, settings, existing) => {
+      const displayName = `${settings.name || inputValue || ""}`.trim();
+      if (existing) {
+        if (legacyQualifyFloor && settings.bandwidth_strategy !== "qualify" && `${settings.bandwidth_minimum_mbps ?? ""}` === "50") {
+          uci.set(FORKOP_UCI_PACKAGE, itemId, "bandwidth_minimum_mbps", "50");
+        }
+        updateDynamicListItemLabel(itemNode, displayName);
+        return;
+      }
+      if (context.adding) {
+        addDynamicListItem(widget, displayName, displayName);
+      } else {
+        updateDynamicListItemLabel(itemNode, displayName);
+      }
+    }
+  });
+}
+function validateUrlTestItemsBeforeSave(section_id, values, option2) {
+  const store2 = childPendingSettingsStore(option2, section_id);
+  for (const value of normalizeDynamicListItems(values)) {
+    const itemId = `${value || ""}`;
+    let name = "";
+    if (isExistingChildItem(section_id, itemId, "urltest")) {
+      name = `${uci.get(FORKOP_UCI_PACKAGE, itemId, "name") || ""}`;
+    } else if (store2[itemId]) {
+      name = `${store2[itemId].name || ""}`;
+    }
+    if (!`${name || ""}`.trim()) {
+      return message.item(_("URLTest"), message.fixSettings());
+    }
+  }
+  return true;
+}
+
 // src/forkop/methods/custom/getDashboardSections.ts
 var EXPORTABLE_PROVIDER_PROXY_TYPES = /* @__PURE__ */ new Set([
   "anytls",
@@ -2565,10 +9152,8 @@ function getUrlTestConfigs(section2) {
         "idle_timeout",
         URLTEST_DEFAULTS.idle_timeout
       ),
-      interruptExistConnections: itemSettingBoolean(
-        settings,
-        "interrupt_exist_connections",
-        URLTEST_DEFAULTS.interrupt_exist_connections
+      interruptExistConnections: normalizeUrlTestInterruptMode(
+        settings.interrupt_exist_connections ?? URLTEST_DEFAULTS.interrupt_exist_connections
       )
     };
   });
@@ -6238,155 +12823,6 @@ function getLocalActionOverlay() {
   };
 }
 
-// src/forkop/services/coreFeatures.service.ts
-var report = null;
-function setCoreFeatures(value) {
-  if (value === void 0) {
-    return;
-  }
-  report = value && value.known ? value : null;
-}
-function coreHas(feature) {
-  return !report || report.features[feature]?.available !== false;
-}
-function coreFeatureTags(feature) {
-  return report?.features[feature]?.tags || [];
-}
-function coreFeatureOfType(type, kinds = ["outbound", "endpoint"]) {
-  for (const kind of kinds) {
-    const feature = report?.types[kind]?.[type];
-    if (feature) {
-      return feature;
-    }
-  }
-  return "";
-}
-function coreSupportsType(type, kinds) {
-  const feature = coreFeatureOfType(type, kinds);
-  return !feature || coreHas(feature);
-}
-function coreHasAnyEndpoint() {
-  return !report || Object.values(report.types.endpoint || {}).some(
-    (feature) => coreHas(feature)
-  );
-}
-function missingCoreTags(feature) {
-  const present = new Set(report?.tags || []);
-  return coreFeatureTags(feature).filter((tag) => !present.has(tag));
-}
-function missingCoreFeatureNote(feature) {
-  return _("the installed sing-box lacks %s").format(
-    missingCoreTags(feature).join(", ")
-  );
-}
-function validateCoreFeature(feature) {
-  return !feature || coreHas(feature) ? true : _("sing-box is built without %s").format(
-    missingCoreTags(feature).join(", ")
-  );
-}
-var ALWAYS_TLS_TYPES = /* @__PURE__ */ new Set([
-  "trojan",
-  "tuic",
-  "hysteria",
-  "hysteria2",
-  "anytls"
-]);
-function linkQuery(link) {
-  const start = link.indexOf("?");
-  const query = /* @__PURE__ */ new Map();
-  if (start < 0) {
-    return query;
-  }
-  const text8 = link.slice(start + 1).split("#")[0];
-  for (const pair of text8.split("&")) {
-    const equals = pair.indexOf("=");
-    const key = (equals < 0 ? pair : pair.slice(0, equals)).toLowerCase();
-    if (key && !query.has(key)) {
-      query.set(key, equals < 0 ? "" : pair.slice(equals + 1));
-    }
-  }
-  return query;
-}
-function vmessPayload(link) {
-  const body = link.slice(link.indexOf("://") + 3).split("#")[0].replace(/-/g, "+").replace(/_/g, "/");
-  try {
-    const payload = JSON.parse(
-      atob(body.padEnd(body.length + (4 - body.length % 4) % 4, "="))
-    );
-    return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
-  } catch {
-    return null;
-  }
-}
-function linkUsesUtls(type, link) {
-  if (type === "vmess") {
-    const payload = vmessPayload(link);
-    if (payload) {
-      const tls2 = `${payload.tls ?? ""}`.toLowerCase();
-      return (tls2 === "tls" || tls2 === "1" || tls2 === "true" || payload.net === "h2") && `${payload.fp ?? ""}` !== "";
-    }
-  }
-  const query = linkQuery(link);
-  const security = (query.get("security") || "").toLowerCase();
-  if (security === "reality" || query.get("pbk")) {
-    return true;
-  }
-  const tls = ALWAYS_TLS_TYPES.has(type) || security === "tls" || security === "xtls";
-  return tls && Boolean(query.get("fp") || query.get("client-fingerprint"));
-}
-function queryValue(value) {
-  try {
-    return decodeURIComponent(value || "").trim();
-  } catch {
-    return `${value || ""}`.trim();
-  }
-}
-function linkUsesXhttpHttp3(type, link) {
-  if (!["vless", "vmess", "trojan"].includes(type) || type === "vmess" && vmessPayload(link)) {
-    return false;
-  }
-  const query = linkQuery(link);
-  const transport3 = queryValue(query.get("type")) || queryValue(query.get("net"));
-  const security = queryValue(query.get("security")).toLowerCase();
-  const reality = security === "reality" || Boolean(query.get("pbk"));
-  const alpn = queryValue(query.get("alpn")).split(",").map((item) => item.trim()).filter(Boolean);
-  return (transport3 === "xhttp" || transport3 === "splithttp") && (type === "trojan" || ["tls", "xtls"].includes(security)) && !reality && alpn.length === 1 && alpn[0] === "h3";
-}
-function linkCoreFeatures(link) {
-  const value = `${link || ""}`.trim();
-  const separator = value.indexOf("://");
-  const scheme = separator > 0 ? value.slice(0, separator).toLowerCase() : "";
-  const type = report?.links[scheme] || "";
-  const features = [];
-  const feature = coreFeatureOfType(type, ["outbound"]);
-  if (feature) {
-    features.push(feature);
-  }
-  if (linkUsesXhttpHttp3(type, value)) {
-    features.push("quic");
-  }
-  if (report && linkUsesUtls(type, value)) {
-    features.push("utls");
-  }
-  return features;
-}
-async function loadCoreFeatures() {
-  const served = await callUbus({
-    object: FORKOP_SERVICE_OBJECT,
-    method: "state",
-    timeoutMs: FORKOP_CALL_TIMEOUT_MS,
-    retryUnavailable: false
-  });
-  if (served.success && served.data?.capabilities?.core) {
-    setCoreFeatures(served.data.capabilities.core);
-    return;
-  }
-  const answer = await ForkopShellMethods.getCoreFeatures();
-  if (answer.success) {
-    setCoreFeatures(answer.data);
-  }
-}
-
 // src/forkop/services/uiState.service.ts
 function isRunningAction(state) {
   return state.running === true;
@@ -6462,7 +12898,7 @@ var runtimeStatePollTimer = null;
 var runtimeStatePollingStarted = false;
 var runtimeStateHasRunningAction = false;
 var lastRuntimeUiStateSignature = "";
-var transport = "unknown";
+var transport2 = "unknown";
 var stateServiceRetryAt = 0;
 var stateRevision = 0;
 var waitLoopRunning = false;
@@ -6521,22 +12957,22 @@ function adoptUbusState(value) {
   return uiState;
 }
 function useCli(reason) {
-  transport = "cli";
+  transport2 = "cli";
   stateServiceRetryAt = Date.now() + STATE_SERVICE_RETRY_MS;
   logger.info("[RUNTIME_UI_STATE]", "using the CLI", reason);
 }
 async function readState(recompute) {
-  if (transport !== "cli" || Date.now() >= stateServiceRetryAt) {
+  if (transport2 !== "cli" || Date.now() >= stateServiceRetryAt) {
     const response2 = await callUbus({
       object: FORKOP_SERVICE_OBJECT,
       method: recompute ? "refresh" : "state",
       timeoutMs: FORKOP_CALL_TIMEOUT_MS
     });
     if (response2.success) {
-      transport = "ubus";
+      transport2 = "ubus";
       return adoptUbusState(response2.data);
     }
-    if (!response2.unavailable && transport === "ubus") {
+    if (!response2.unavailable && transport2 === "ubus") {
       return void 0;
     }
     useCli(response2.message);
@@ -6598,7 +13034,7 @@ async function runWaitLoop() {
   waitLoopRunning = true;
   waitLoopStop = false;
   try {
-    while (!waitLoopStop && isDocumentVisible() && transport === "ubus") {
+    while (!waitLoopStop && isDocumentVisible() && transport2 === "ubus") {
       await placeForkopLogFeed();
       const cursor2 = getForkopLogCursor();
       const response = await callUbus({
@@ -6625,7 +13061,7 @@ async function runWaitLoop() {
     }
   } finally {
     waitLoopRunning = false;
-    if (runtimeStatePollingStarted && transport !== "ubus") {
+    if (runtimeStatePollingStarted && transport2 !== "ubus") {
       scheduleRuntimeUiStatePoll();
     }
   }
@@ -6634,7 +13070,7 @@ function startTransportLoop() {
   if (!runtimeStatePollingStarted) {
     return;
   }
-  if (transport === "ubus") {
+  if (transport2 === "ubus") {
     clearPollTimer();
     waitLoopStop = false;
     void runWaitLoop();
@@ -7079,203 +13515,6 @@ var CLIENT_ROUTING_KEYS = [
   "routing_mode",
   "routing_section"
 ];
-
-// src/helpers/pem.ts
-var BEGIN = /^-----BEGIN ([A-Za-z0-9 #-]+)-----$/;
-function pemBlocks(text8) {
-  const blocks = [];
-  let current = null;
-  for (const raw of `${text8 || ""}`.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!current) {
-      const begin = BEGIN.exec(line);
-      if (begin) current = { label: begin[1], body: "", headers: [] };
-      continue;
-    }
-    if (line === `-----END ${current.label}-----`) {
-      blocks.push(current);
-      current = null;
-    } else if (/^[A-Za-z-]+:/.test(line)) {
-      current.headers.push(line);
-    } else {
-      current.body += line;
-    }
-  }
-  return blocks;
-}
-function decodeBase64(body) {
-  const text8 = `${body || ""}`.replace(/\s+/g, "");
-  if (!text8 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text8) || text8.length % 4 !== 0) {
-    return null;
-  }
-  try {
-    const binary = atob(text8);
-    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  } catch (_error) {
-    return null;
-  }
-}
-function readTlv(bytes, offset, limit) {
-  if (offset + 2 > limit) return null;
-  const tag = bytes[offset];
-  let length = bytes[offset + 1];
-  let start = offset + 2;
-  if (length & 128) {
-    const count = length & 127;
-    if (count === 0 || count > 4 || start + count > limit) return null;
-    length = 0;
-    for (let i = 0; i < count; i += 1) length = length * 256 + bytes[start + i];
-    start += count;
-  }
-  const end = start + length;
-  return end <= limit ? { tag, start, end } : null;
-}
-function children(bytes, parent) {
-  const result = [];
-  for (let offset = parent.start; offset < parent.end; ) {
-    const item = readTlv(bytes, offset, parent.end);
-    if (!item) return [];
-    result.push(item);
-    offset = item.end;
-  }
-  return result;
-}
-function signedFields(der) {
-  const certificate = readTlv(der, 0, der.length);
-  if (!certificate || certificate.tag !== 48 || certificate.end !== der.length) {
-    return null;
-  }
-  const signed = children(der, certificate)[0];
-  return signed && signed.tag === 48 ? children(der, signed) : null;
-}
-function isCertificate(der) {
-  const fields = signedFields(der);
-  if (!fields) return false;
-  const base = fields[0]?.tag === 160 ? 1 : 0;
-  return fields[base]?.tag === 2 && [1, 2, 3, 4].every((index) => fields[base + index]?.tag === 48);
-}
-function hex(bytes) {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
-    ""
-  );
-}
-function extensionValue(der, oid) {
-  const extensions = (signedFields(der) || []).find(
-    (field2) => field2.tag === 163
-  );
-  const list3 = extensions && children(der, extensions)[0];
-  for (const extension of list3 ? children(der, list3) : []) {
-    const parts = children(der, extension);
-    const value = parts[parts.length - 1];
-    if (parts[0]?.tag === 6 && hex(der.subarray(parts[0].start, parts[0].end)) === oid && value?.tag === 4) {
-      return readTlv(der, value.start, value.end);
-    }
-  }
-  return null;
-}
-function certificateDnsName(der) {
-  const names = extensionValue(der, "551d11");
-  const name = names && children(der, names).find((item) => item.tag === 130);
-  return name ? String.fromCharCode(...der.subarray(name.start, name.end)) : "";
-}
-function certificateCanSignItself(der) {
-  const usage = extensionValue(der, "551d0f");
-  if (!usage) return true;
-  return usage.tag === 3 && usage.end - usage.start > 1 && (der[usage.start + 1] & 4) !== 0;
-}
-
-// src/helpers/trustTunnelLink.ts
-var FORMAT_VERSION = 1;
-var HTTP3 = 2;
-var FIELD = {
-  version: 0,
-  hostname: 1,
-  address: 2,
-  customSni: 3,
-  username: 5,
-  password: 6,
-  skipVerification: 7,
-  certificate: 8,
-  upstreamProtocol: 9,
-  name: 12
-};
-function writeVarint(value) {
-  if (value < 64) return [value];
-  if (value < 16384) return [64 | value >> 8, value & 255];
-  return [
-    128 | value >>> 24 & 63,
-    value >>> 16 & 255,
-    value >>> 8 & 255,
-    value & 255
-  ];
-}
-function readVarint(bytes, offset) {
-  if (offset >= bytes.length) {
-    return null;
-  }
-  const length = 1 << (bytes[offset] >> 6);
-  if (offset + length > bytes.length) {
-    return null;
-  }
-  let value = bytes[offset] & 63;
-  for (let index = 1; index < length; index++) {
-    value = value * 256 + bytes[offset + index];
-  }
-  return { value, next: offset + length };
-}
-function field(tag, value) {
-  return [
-    ...writeVarint(tag),
-    ...writeVarint(value.length),
-    ...Array.from(value)
-  ];
-}
-function text(value) {
-  return new TextEncoder().encode(value);
-}
-function encodeTrustTunnelLink(link) {
-  const payload = [
-    ...field(FIELD.version, writeVarint(FORMAT_VERSION)),
-    ...field(FIELD.hostname, text(link.hostname)),
-    ...field(FIELD.username, text(link.username)),
-    ...field(FIELD.password, text(link.password)),
-    ...field(FIELD.address, text(link.address)),
-    ...link.customSni ? field(FIELD.customSni, text(link.customSni)) : [],
-    ...link.skipVerification ? field(FIELD.skipVerification, [1]) : [],
-    ...link.certificate ? field(FIELD.certificate, link.certificate) : [],
-    ...link.http3 ? field(FIELD.upstreamProtocol, writeVarint(HTTP3)) : [],
-    ...link.name ? field(FIELD.name, text(link.name)) : []
-  ];
-  const encoded = btoa(String.fromCharCode(...payload)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return `tt://?${encoded}`;
-}
-function trustTunnelLinkName(source) {
-  const encoded = source.replace(/^\?/, "").replace(/-/g, "+").replace(/_/g, "/");
-  let payload;
-  try {
-    payload = Uint8Array.from(
-      atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=")),
-      (character) => character.charCodeAt(0)
-    );
-  } catch {
-    return "";
-  }
-  let name = "";
-  for (let offset = 0; offset < payload.length; ) {
-    const tag = readVarint(payload, offset);
-    const size = tag && readVarint(payload, tag.next);
-    if (!size || size.next + size.value > payload.length) {
-      return "";
-    }
-    if (tag.value === FIELD.name) {
-      name = new TextDecoder().decode(
-        payload.subarray(size.next, size.next + size.value)
-      );
-    }
-    offset = size.next + size.value;
-  }
-  return name;
-}
 
 // src/forkop/tabs/servers/formValues.ts
 function asList(value) {
@@ -8308,269 +14547,6 @@ function loadLinkContext(sectionId) {
   }));
 }
 
-// src/validators/messages.ts
-var message = {
-  required: () => _("Required"),
-  nameTaken: () => _("Name already taken"),
-  reservedName: () => _("Reserved name"),
-  slashInName: () => _("The / character is not allowed"),
-  nameCharacters: () => _("Only letters, digits and . _ -"),
-  duplicate: () => _("Duplicate value"),
-  invalidIp: () => _("Invalid IP address"),
-  invalidSubnet: () => _("Invalid subnet"),
-  invalidIpOrSubnet: () => _("Invalid IP address or subnet"),
-  invalidDomain: () => _("Invalid domain"),
-  invalidHost: () => _("Invalid domain or IP address"),
-  invalidPort: () => _("Invalid port"),
-  invalidUrl: () => _("Invalid URL"),
-  invalidJson: () => _("Invalid JSON object"),
-  noTag: () => _("No tag field"),
-  invalidRegex: () => _("Invalid regular expression"),
-  invalidKey: () => _("Invalid key"),
-  invalidUuid: () => _("Invalid UUID"),
-  invalidPath: () => _("Invalid path"),
-  urlOrPath: () => _("URL or absolute path only"),
-  duration: () => _("Format: 30m, 12h, 1d"),
-  wholeNumber: (min, max) => _("Whole number from %d to %d").format(min, max),
-  rangeReversed: () => _("The range starts after it ends"),
-  numberOrRange: () => _("Number or range from 0 to 4294967295"),
-  prefixLength: () => _("Format: 10.0.0.2/24"),
-  prefixRange: (min, max) => _("Prefix length from %d to %d").format(min, max),
-  sectionSelf: () => _("Cannot be this section"),
-  sectionUnavailable: () => _("Section unavailable"),
-  noControlCharacters: () => _("Control characters are not allowed"),
-  fixSettings: () => _("Fix the settings"),
-  // A problem of one entry of a list, said where the whole list stands.
-  item: (name, problem) => name ? `${name}: ${problem}` : problem
-};
-
-// src/helpers/wireguard.ts
-var row = (key, conf, kind, oneSided) => ({ key, conf, kind, oneSided });
-var AMNEZIA_PARAMETERS = [
-  row("jc", "Jc", "count", true),
-  row("jmin", "Jmin", "count", true),
-  row("jmax", "Jmax", "count", true),
-  row("s1", "S1", "padding", false),
-  row("s2", "S2", "padding", false),
-  row("s3", "S3", "padding", false),
-  row("s4", "S4", "padding", false),
-  row("h1", "H1", "range", false),
-  row("h2", "H2", "range", false),
-  row("h3", "H3", "range", false),
-  row("h4", "H4", "range", false),
-  row("i1", "I1", "signature", true),
-  row("i2", "I2", "signature", true),
-  row("i3", "I3", "signature", true),
-  row("i4", "I4", "signature", true),
-  row("i5", "I5", "signature", true),
-  row("header_protection_key", "HeaderProtectionKey", "key", false),
-  row("content_padding_addition", "ContentPaddingAddition", "range", true),
-  row("rekey_after_time", "RekeyAfterTime", "range", true),
-  row("rekey_timeout", "RekeyTimeout", "range", true),
-  row("reject_after_time", "RejectAfterTime", "range", true),
-  row("keepalive_timeout", "KeepaliveTimeout", "range", true),
-  row("max_handshake_attempts", "MaxHandshakeAttempts", "range", true),
-  row("random_trailers", "RandomTrailers", "flag", false),
-  row("disable_cookies", "DisableCookies", "flag", false)
-];
-var AMNEZIA_KEYS = AMNEZIA_PARAMETERS.map(({ key }) => key);
-var ONE_SIDED_AMNEZIA_KEYS = AMNEZIA_PARAMETERS.filter(
-  ({ oneSided }) => oneSided
-).map(({ key }) => key);
-var BY_KEY = new Map(AMNEZIA_PARAMETERS.map((entry) => [entry.key, entry]));
-function amneziaParameter(key) {
-  return BY_KEY.get(key);
-}
-function randomInt(min, max) {
-  return min + Math.floor(Math.random() * (max - min + 1));
-}
-var SIGNATURE_NAMES = [
-  "yandex.ru",
-  "vk.com",
-  "mail.ru",
-  "ok.ru",
-  "avito.ru",
-  "ozon.ru",
-  "google.com",
-  "apple.com",
-  "icloud.com",
-  "microsoft.com",
-  "wikipedia.org",
-  "github.com"
-];
-function hexByte(value) {
-  return value.toString(16).padStart(2, "0");
-}
-function dnsQuerySignature() {
-  const name = SIGNATURE_NAMES[randomInt(0, SIGNATURE_NAMES.length - 1)];
-  const labels = name.split(".").map(
-    (label) => hexByte(label.length) + [...label].map((char) => hexByte(char.charCodeAt(0))).join("")
-  ).join("");
-  return `<r 2><b 0x01000001000000000000${labels}0000010001>`;
-}
-function generateAmneziaParameters() {
-  const jmin = randomInt(40, 89);
-  const s1 = randomInt(15, 150);
-  let s2 = randomInt(15, 150);
-  while (s1 + 56 === s2) s2 = randomInt(15, 150);
-  const band = Math.floor((2147483647 - 5 + 1) / 4);
-  const [h1, h2, h3, h4] = [0, 1, 2, 3].map(
-    (index) => `${randomInt(5 + index * band, 4 + (index + 1) * band)}`
-  );
-  const padding = randomInt(8, 24);
-  const rekey = randomInt(100, 120);
-  const lastRekey = rekey + randomInt(10, 40);
-  const reject = lastRekey + randomInt(30, 60);
-  const retry = randomInt(3, 6);
-  const keepalive = randomInt(8, 12);
-  const attempts = randomInt(15, 25);
-  const key = new Uint8Array(32);
-  crypto.getRandomValues(key);
-  return {
-    jc: `${randomInt(3, 6)}`,
-    jmin: `${jmin}`,
-    jmax: `${jmin + randomInt(50, 250)}`,
-    s1: `${s1}`,
-    s2: `${s2}`,
-    s3: `${randomInt(12, 55)}`,
-    s4: `${randomInt(12, 27)}`,
-    h1,
-    h2,
-    h3,
-    h4,
-    i1: dnsQuerySignature(),
-    i2: "",
-    i3: "",
-    i4: "",
-    i5: "",
-    header_protection_key: btoa(String.fromCharCode(...key)),
-    content_padding_addition: `${padding}-${padding + randomInt(8, 40)}`,
-    rekey_after_time: `${rekey}-${lastRekey}`,
-    rekey_timeout: `${retry}-${retry + randomInt(1, 4)}`,
-    reject_after_time: `${reject}-${reject + randomInt(30, 90)}`,
-    keepalive_timeout: `${keepalive}-${keepalive + randomInt(2, 8)}`,
-    max_handshake_attempts: `${attempts}-${attempts + randomInt(5, 25)}`,
-    random_trailers: "1",
-    disable_cookies: "1"
-  };
-}
-var UINT16_MAX = 65535;
-var UINT32_MAX = 4294967295;
-var SIGNATURE_TAGS = ["b", "c", "t", "r", "rc", "rd", "d", "ds", "dz"];
-function parseUnsigned(value, maximum) {
-  if (!/^\d+$/u.test(value)) return void 0;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed <= maximum ? parsed : void 0;
-}
-function parseRange(value, maximum = UINT32_MAX) {
-  const parts = value.split("-");
-  if (parts.length > 2 || parts.some((part2) => part2 === "")) return void 0;
-  const from = parseUnsigned(parts[0], maximum);
-  const to = parts.length === 2 ? parseUnsigned(parts[1], maximum) : from;
-  if (from === void 0 || to === void 0 || from > to) return void 0;
-  return parts.length === 2 ? value : from;
-}
-function validateRange(value) {
-  if (parseRange(value) !== void 0) return true;
-  const parts = value.split("-");
-  return parts.length === 2 && parts.every((part2) => parseUnsigned(part2, UINT32_MAX) !== void 0) ? message.rangeReversed() : message.numberOrRange();
-}
-function validateWireGuardKey(value) {
-  const normalized = value.trim();
-  if (!/^[A-Za-z0-9+/]{43}=$/u.test(normalized)) return false;
-  try {
-    const decoded = atob(normalized);
-    return decoded.length === 32 && btoa(decoded) === normalized;
-  } catch {
-    return false;
-  }
-}
-function validateAmneziaSignature(value) {
-  let rest = value.trim();
-  let tags = 0;
-  while (rest.length > 0) {
-    const start = rest.indexOf("<");
-    if (start < 0) break;
-    const end = rest.indexOf(">", start);
-    if (end < 0) return false;
-    const [tag] = rest.slice(start + 1, end).trim().split(/\s+/u);
-    if (!SIGNATURE_TAGS.includes(tag)) return false;
-    tags += 1;
-    rest = rest.slice(end + 1);
-  }
-  return tags > 0;
-}
-function validateAmneziaValue(key, value) {
-  const text8 = `${value ?? ""}`.trim();
-  const entry = amneziaParameter(key);
-  if (!text8 || !entry) return true;
-  switch (entry.kind) {
-    case "count":
-      return parseUnsigned(text8, UINT32_MAX) !== void 0 ? true : message.wholeNumber(0, UINT32_MAX);
-    case "padding":
-      return parseUnsigned(text8, UINT16_MAX) !== void 0 ? true : message.wholeNumber(0, UINT16_MAX);
-    case "range":
-      return validateRange(text8);
-    case "signature":
-      return validateAmneziaSignature(text8) ? true : _("Format: <b 0xdeadbeef><r 4>");
-    case "key":
-      return validateWireGuardKey(text8) ? true : message.invalidKey();
-    default:
-      return text8 === "0" || text8 === "1" ? true : _("Only 0 or 1");
-  }
-}
-function rangeBounds(value) {
-  const parts = value.split("-").map(Number);
-  return [parts[0], parts[parts.length - 1]];
-}
-function validateAmneziaSet(values) {
-  const text8 = (key) => `${values[key] ?? ""}`.trim();
-  const protectionKey = text8("header_protection_key");
-  if (protectionKey && !/^A{43}=$/u.test(protectionKey) && ["s1", "s2", "s3", "s4"].some((key) => Number(text8(key) || 0) < 12)) {
-    return _("HeaderProtectionKey needs S1-S4 of at least 12");
-  }
-  const headers = ["h1", "h2", "h3", "h4"];
-  if (headers.some((key) => text8(key))) {
-    const bounds = headers.map(
-      (key, index) => rangeBounds(text8(key) || `${index + 1}`)
-    );
-    const overlap = bounds.some(
-      ([from, to], index) => bounds.slice(index + 1).some(([otherFrom, otherTo]) => from <= otherTo && otherFrom <= to)
-    );
-    if (overlap) return _("H1-H4 must not overlap");
-  }
-  if (Number(text8("jmin") || 0) > Number(text8("jmax") || 0)) {
-    return _("Jmin is greater than Jmax");
-  }
-  return true;
-}
-function amneziaJsonValue(key, value) {
-  const text8 = `${value ?? ""}`.trim();
-  switch (amneziaParameter(key)?.kind) {
-    case "flag":
-      return text8 === "1";
-    case "signature":
-    case "key":
-      return text8;
-    case "range":
-      return text8.includes("-") ? text8 : Number(text8);
-    default:
-      return Number(text8);
-  }
-}
-var CONF_TRUE = ["on", "true", "1", "yes"];
-var CONF_FALSE = ["off", "false", "0", "no"];
-function amneziaTextFromConf(key, value) {
-  if (amneziaParameter(key)?.kind !== "flag") return value.trim();
-  const flag2 = value.trim().toLowerCase();
-  return CONF_TRUE.includes(flag2) ? "1" : CONF_FALSE.includes(flag2) ? "0" : null;
-}
-function amneziaConfLine(key, value) {
-  const entry = amneziaParameter(key);
-  const text8 = `${value ?? ""}`.trim();
-  return `${entry.conf} = ${entry.kind === "flag" ? text8 === "1" ? "on" : "off" : text8}`;
-}
-
 // src/forkop/tabs/servers/controls.ts
 function injectServerStyles() {
   if (document.getElementById(STYLE_ID)) {
@@ -8960,7 +14936,7 @@ function addTunnelOptions(section2) {
 }
 
 // src/forkop/tabs/servers/profile.ts
-function text2(value) {
+function text5(value) {
   return `${value ?? ""}`.trim();
 }
 function fileName(value) {
@@ -8972,10 +14948,10 @@ function buildOpenVPNProfile(sectionId, client, material5) {
   if (!host || !port2) return { missing: "address" };
   const server2 = material5[sectionId] || {};
   const own = material5[client.id] || {};
-  const ca = text2(server2.openvpn_certificate);
-  const tlsCrypt = text2(server2.openvpn_tls_crypt_key);
-  const certificate = text2(own.openvpn_certificate);
-  const key = text2(own.openvpn_key);
+  const ca = text5(server2.openvpn_certificate);
+  const tlsCrypt = text5(server2.openvpn_tls_crypt_key);
+  const certificate = text5(own.openvpn_certificate);
+  const key = text5(own.openvpn_key);
   if (!ca || !tlsCrypt || !certificate || !key) {
     return { missing: "certificate" };
   }
@@ -9026,7 +15002,7 @@ function tunnelName(serverName, clientName, protocol) {
 }
 function amneziaLines(server2) {
   return AMNEZIA_KEYS.filter((key) => {
-    const value = text2(server2[`amnezia_${key}`]);
+    const value = text5(server2[`amnezia_${key}`]);
     return amneziaParameter(key).kind === "flag" ? value === "1" : !!value;
   }).map((key) => amneziaConfLine(key, server2[`amnezia_${key}`]));
 }
@@ -9038,11 +15014,11 @@ function buildWireGuardProfile(sectionId, client, material5) {
   const amnezia = protocol === "amneziawg";
   const server2 = material5[sectionId] || {};
   const own = material5[client.id] || {};
-  const serverKey = text2(server2.wireguard_public_key);
-  const privateKey = text2(own.wireguard_private_key);
-  const preSharedKey = text2(own.wireguard_pre_shared_key);
+  const serverKey = text5(server2.wireguard_public_key);
+  const privateKey = text5(own.wireguard_private_key);
+  const preSharedKey = text5(own.wireguard_pre_shared_key);
   const subnets = optionList(sectionId, "tunnel_address");
-  const addresses = asList(own.wireguard_address).map(text2);
+  const addresses = asList(own.wireguard_address).map(text5);
   const current = addresses.length === subnets.length && subnets.every(
     (subnet) => addresses.some((address) => subnetContains(subnet, address))
   );
@@ -9910,7 +15886,7 @@ function formatDate2(seconds3) {
     year: "numeric"
   });
 }
-function text3(tone, value, title) {
+function text6(tone, value, title) {
   return textE(
     "span",
     title ? { class: `fkp-ts--${tone}`, title } : { class: `fkp-ts--${tone}` },
@@ -9923,10 +15899,10 @@ function online() {
 function renderStatus2(endpoint) {
   switch (endpoint.state) {
     case "Running":
-      return endpoint.connected ? [online()] : [text3("error", _("No connection to the coordination server"))];
+      return endpoint.connected ? [online()] : [text6("error", _("No connection to the coordination server"))];
     case "NeedsLogin":
       return [
-        text3("warn", _("Waiting for sign-in")),
+        text6("warn", _("Waiting for sign-in")),
         ...endpoint.authURL ? [
           textE(
             "a",
@@ -9940,15 +15916,15 @@ function renderStatus2(endpoint) {
         ] : []
       ];
     case "NeedsMachineAuth":
-      return [text3("warn", _("Waiting for approval in the console"))];
+      return [text6("warn", _("Waiting for approval in the console"))];
     case "Stopped":
-      return [text3("muted", _("Stopped"))];
+      return [text6("muted", _("Stopped"))];
     default:
-      return [text3("muted", _("Starting"))];
+      return [text6("muted", _("Starting"))];
   }
 }
 function approval(approved) {
-  return approved ? text3("ok", _("Approved")) : textE(
+  return approved ? text6("ok", _("Approved")) : textE(
     "span",
     { class: "fkp-ts--warn fkp-ts__pending" },
     _("Waiting for approval in the console")
@@ -9973,20 +15949,20 @@ function renderExitNodeInUse(endpoint) {
   if (exitNode) {
     return [
       renderDevice(exitNode.name, exitNode.online),
-      ...exitNode.online ? [] : [text3("error", _("Offline"))]
+      ...exitNode.online ? [] : [text6("error", _("Offline"))]
     ];
   }
-  return endpoint.exitNode ? [renderDevice(endpoint.exitNode), text3("warn", _("Not in use"))] : [text3("warn", _("Not set"))];
+  return endpoint.exitNode ? [renderDevice(endpoint.exitNode), text6("warn", _("Not in use"))] : [text6("warn", _("Not set"))];
 }
 function renderKeyExpiry(keyExpiry) {
   if (!keyExpiry) {
-    return text3("muted", _("Does not expire"));
+    return text6("muted", _("Does not expire"));
   }
-  return keyExpiry * 1e3 < Date.now() ? text3("error", _("Expired %s").format(formatDate2(keyExpiry))) : textE("span", {}, _("Expires %s").format(formatDate2(keyExpiry)));
+  return keyExpiry * 1e3 < Date.now() ? text6("error", _("Expired %s").format(formatDate2(keyExpiry))) : textE("span", {}, _("Expires %s").format(formatDate2(keyExpiry)));
 }
 function renderCopyable(values) {
   return values.flatMap((value, index) => [
-    ...index ? [text3("muted", "\xB7")] : [],
+    ...index ? [text6("muted", "\xB7")] : [],
     textE(
       "a",
       {
@@ -10082,7 +16058,7 @@ function renderPing(address, pings) {
   );
 }
 function renderLastSeen(lastSeen) {
-  return text3(
+  return text6(
     "muted",
     relativeTime(lastSeen, "short"),
     _("Last online %s").format(
@@ -10096,7 +16072,7 @@ function renderLastSeen(lastSeen) {
 function renderPeerMeta(peer, pings) {
   if (!peer.online) {
     return [
-      peer.lastSeen ? renderLastSeen(peer.lastSeen) : text3("muted", _("Offline"))
+      peer.lastSeen ? renderLastSeen(peer.lastSeen) : text6("muted", _("Offline"))
     ];
   }
   return peer.addresses[0] ? [renderPing(peer.addresses[0], pings)] : [];
@@ -10107,7 +16083,7 @@ function renderPeer(peer, pings) {
       iconSvg("user"),
       textE("b", {}, peer.name),
       ...peer.online ? [onlineDot()] : [],
-      ...peer.addresses[0] ? [text3("muted", peer.addresses[0])] : [],
+      ...peer.addresses[0] ? [text6("muted", peer.addresses[0])] : [],
       ...peer.exitNodeOption || peer.exitNode ? [
         textE(
           "span",
@@ -10117,7 +16093,7 @@ function renderPeer(peer, pings) {
           _("Exit node")
         )
       ] : [],
-      ...peer.subnets?.length ? [text3("muted", peer.subnets.join(", "), _("Subnets"))] : []
+      ...peer.subnets?.length ? [text6("muted", peer.subnets.join(", "), _("Subnets"))] : []
     ]),
     textE("div", { class: "fkp-ts__device-meta" }, renderPeerMeta(peer, pings))
   ]);
@@ -10992,6 +16968,11 @@ function renderUrlTestSelectedValue(info) {
     ]
   );
 }
+function renderUrlTestInterruptValue(mode) {
+  const modes = urlTestInterruptModeOptions();
+  const entry = modes.find((item) => item.value === mode) || modes[0];
+  return textE("span", { title: entry.description }, entry.label);
+}
 function renderUrlTestInfoModal(info) {
   if (!info) {
     return [textE("div", {}, _("URLTest details are unavailable"))];
@@ -11011,22 +16992,37 @@ function renderUrlTestInfoModal(info) {
     { label: _("Idle timeout"), value: info.idleTimeout },
     {
       label: _("Interrupt connections"),
-      value: info.interruptExistConnections
+      children: [renderUrlTestInterruptValue(info.interruptExistConnections)]
     }
   ];
+  const bandwidthSummary = [];
+  if (info.bandwidth) {
+    if (info.bandwidth.strategy === "throughput") {
+      if (info.bandwidth.minimum_mbps > 0) {
+        bandwidthSummary.push(
+          textE(
+            "p",
+            {},
+            `${_("Minimum download speed (Mbps)")}: ${info.bandwidth.minimum_mbps}.`
+          )
+        );
+      }
+      bandwidthSummary.push(
+        textE("p", {}, _("Rank by speed, use latency for similar speeds"))
+      );
+    } else {
+      bandwidthSummary.push(
+        textE(
+          "p",
+          {},
+          `${_("Minimum download speed (Mbps)")}: ${info.bandwidth.minimum_mbps}. ${_("If no servers qualify, latency selection remains available.")}`
+        ),
+        textE("p", {}, _("Qualify by speed, choose by latency"))
+      );
+    }
+  }
   return [
-    ...info.bandwidth ? [
-      textE(
-        "p",
-        {},
-        `${_("Minimum download speed (Mbps)")}: ${info.bandwidth.minimum_mbps}. ${_("If no servers qualify, latency selection remains available.")}`
-      ),
-      textE(
-        "p",
-        {},
-        info.bandwidth.strategy === "throughput" ? _("Rank by speed, use latency for similar speeds") : _("Qualify by speed, choose by latency")
-      )
-    ] : [],
+    ...bandwidthSummary,
     textE(
       "dl",
       { class: "fkp_dashboard-page__urltest-details__params" },
@@ -11129,7 +17125,7 @@ function renderUrlTestInfoModal(info) {
                       {
                         title: member.bandwidth ? `${member.bandwidth.time}${member.bandwidth.error ? `: ${member.bandwidth.error}` : ""}` : ""
                       },
-                      member.bandwidth ? `${member.bandwidth.bytes ? `${member.bandwidth.mbps.toFixed(1)} ${_("Mbps")}` : _("N/A")} \xB7 ${member.bandwidth.admitted ? _("Qualified") : _("Not qualified")}${member.bandwidth.error ? ` \xB7 ${_("Test failed")}` : ""}` : _("Not tested")
+                      member.bandwidth ? `${member.bandwidth.bytes ? `${member.bandwidth.mbps.toFixed(1)} ${_("Mbps")}` : _("N/A")}${info.bandwidth.minimum_mbps > 0 ? ` \xB7 ${member.bandwidth.admitted ? _("Qualified") : _("Not qualified")}` : ""}${member.bandwidth.error ? ` \xB7 ${_("Test failed")}` : ""}` : _("Not tested")
                     )
                   ] : []
                 ]
@@ -14565,58 +20561,6 @@ function shouldCopyFullMonitoringValue(element3, selectedText, fullText) {
   return compactSelected.length >= Math.max(4, visibleChars - 2);
 }
 
-// src/validators/validateIp.ts
-function isIPv4(ip) {
-  const ipRegex = /^(?:(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
-  return ipRegex.test(ip);
-}
-function isIPv6(ip) {
-  if (!ip.includes(":") || ip.includes("%")) {
-    return false;
-  }
-  try {
-    new URL(`http://[${ip}]/`);
-    return true;
-  } catch (_e) {
-    return false;
-  }
-}
-function validateIP(ip) {
-  return isIPv4(ip) || isIPv6(ip) ? true : message.invalidIp();
-}
-
-// src/forkop/cbi/listValues.ts
-function normalizeDynamicListItems(value) {
-  if (!value) {
-    return [];
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => `${item || ""}`.trim()).filter((item) => item.length);
-  }
-  const normalized = `${value}`.trim();
-  return normalized.length ? [normalized] : [];
-}
-function normalizeOptionValues(value) {
-  if (!value) {
-    return [];
-  }
-  if (Array.isArray(value)) {
-    return value.filter(Boolean).map((item) => `${item}`.trim()).filter(Boolean);
-  }
-  return `${value}`.split(/\s+/).map((item) => item.trim()).filter(Boolean);
-}
-function uniqueDynamicListItems(value) {
-  const seen = /* @__PURE__ */ new Set();
-  const result = [];
-  normalizeDynamicListItems(value).forEach((item) => {
-    if (!seen.has(item)) {
-      seen.add(item);
-      result.push(item);
-    }
-  });
-  return result;
-}
-
 // src/forkop/cbi/localDevices.ts
 var callHostHints = rpc.declare({
   object: "luci-rpc",
@@ -14846,25 +20790,25 @@ var collator = new Intl.Collator(void 0, {
   numeric: true,
   sensitivity: "base"
 });
-function text4(value) {
+function text7(value) {
   return value == null ? "" : String(value).trim();
 }
 function isLoopback(ip) {
   return ip === "::1" || /^(::ffff:)?127\./.test(ip);
 }
 function connectionInboundTag(connection) {
-  const type = text4(connection.metadata?.type);
-  const tag = text4(type.split("/").slice(1).join("/") || type);
+  const type = text7(connection.metadata?.type);
+  const tag = text7(type.split("/").slice(1).join("/") || type);
   if (tag) {
     return tag;
   }
-  return text4(text4(connection.rule).match(/(?:^|\s)inbound=([^\s]+)/)?.[1]);
+  return text7(text7(connection.rule).match(/(?:^|\s)inbound=([^\s]+)/)?.[1]);
 }
 function sourceLabel(name, detail) {
   return [name, detail].filter(Boolean).join(" \xB7 ");
 }
 function describeSource(connection, names) {
-  const ip = text4(connection.metadata?.sourceIP);
+  const ip = text7(connection.metadata?.sourceIP);
   const tag = connectionInboundTag(connection);
   const search = (...values) => [...values, ip, tag].filter(Boolean).join(" ");
   if (SYSTEM_INBOUND_TAGS.has(tag) || !names.servers.has(tag) && isLoopback(ip)) {
@@ -14879,9 +20823,9 @@ function describeSource(connection, names) {
     };
   }
   if (names.servers.has(tag)) {
-    const user = text4(connection.metadata?.user);
-    const byAddress = user ? "" : text4(names.clients[tag]?.[ip]);
-    const name2 = text4(names.clients[tag]?.[user]) || user || byAddress || tag;
+    const user = text7(connection.metadata?.user);
+    const byAddress = user ? "" : text7(names.clients[tag]?.[ip]);
+    const name2 = text7(names.clients[tag]?.[user]) || user || byAddress || tag;
     const detail = user || byAddress ? tag : ip;
     return {
       key: JSON.stringify([tag, user, user ? "" : ip]),
@@ -14892,7 +20836,7 @@ function describeSource(connection, names) {
       search: search(sourceLabel(name2, detail))
     };
   }
-  const name = text4(names.devices[ip]);
+  const name = text7(names.devices[ip]);
   return {
     key: ip,
     kind: "device",
@@ -17279,619 +23223,6 @@ function mountTabOption(section2, key, tab) {
   o.cfgvalue = () => mountTab(key, tab.render, tab.initController);
 }
 
-// src/forkop/cbi/listItems.ts
-function itemValueInput(item) {
-  const hidden = item ? item.querySelector('input[type="hidden"]') : null;
-  return hidden && hidden.parentNode === item ? hidden : null;
-}
-function findDynamicListItemByValue(dl, value) {
-  const stringValue = `${value}`;
-  const items = dl.querySelectorAll(".item");
-  for (let i = 0; i < items.length; i += 1) {
-    const hidden = itemValueInput(items[i]);
-    if (hidden && hidden.value === stringValue) {
-      return items[i];
-    }
-  }
-  return null;
-}
-function dynamicListItemCurrentValue(item, fallback) {
-  const hidden = itemValueInput(item);
-  return hidden ? hidden.value : fallback;
-}
-function dynamicListItemValues(dl) {
-  return Array.from(dl.querySelectorAll(".item")).map((item) => {
-    const hidden = itemValueInput(item);
-    return hidden ? hidden.value : null;
-  }).filter((value) => value != null);
-}
-function renderChildItemLabel(option2, sectionId, itemId) {
-  return textE(
-    "span",
-    { class: "fkp-dynlist-label" },
-    option2.inputValueForItem(sectionId, itemId)
-  );
-}
-function updateDynamicListItemLabel(item, label) {
-  const labelNode = item ? item.querySelector(".fkp-dynlist-label") : null;
-  if (labelNode) {
-    labelNode.textContent = `${label || ""}`;
-  }
-}
-function addDynamicListItem(widget, value, text8) {
-  if (!widget || !widget.node) {
-    return null;
-  }
-  const normalized = `${value || ""}`.trim();
-  if (!normalized) {
-    return null;
-  }
-  const options = widget.options || {};
-  if (typeof options.hasEquivalentValue === "function" && options.hasEquivalentValue(normalized, widget.node)) {
-    widget.dispatchCbiDynlistChange(widget.node, normalized);
-    return null;
-  }
-  widget.addItem(widget.node, normalized, text8 || null, false);
-  widget.dispatchCbiDynlistChange(widget.node, normalized);
-  updateButtonAddDynamicListLayout(widget.node, options.addButtonLabel);
-  return findDynamicListItemByValue(widget.node, normalized);
-}
-function updateButtonAddDynamicListLayout(dl, label) {
-  const addButton = dl ? dl.querySelector(".add-item > .fkp-button-add-control") || dl.querySelector(".add-item > .cbi-button-add") : null;
-  if (!addButton) {
-    return;
-  }
-  if (!addButton.classList.contains("fkp-button-add-control")) {
-    addButton.className = "cbi-dropdown fkp-button-add-control";
-    addButton.replaceChildren(
-      textE(
-        "ul",
-        { tabindex: "-1" },
-        textE("li", { placeholder: "", selected: "", display: "0" })
-      ),
-      textE("span", { "aria-hidden": "true" }, "\u200B")
-    );
-  }
-  const buttonLabel = label || "+";
-  addButton.querySelector("li").textContent = buttonLabel;
-  addButton.setAttribute("role", "button");
-  addButton.setAttribute("tabindex", "0");
-  addButton.setAttribute("aria-label", buttonLabel);
-  addButton.setAttribute(
-    "aria-disabled",
-    dl.hasAttribute("disabled") ? "true" : "false"
-  );
-}
-function setDynamicListItemValue(item, value) {
-  const hidden = itemValueInput(item);
-  if (hidden) {
-    hidden.value = `${value || ""}`;
-  }
-}
-function dynamicListItemLabels(widget) {
-  return Array.from(widget?.node?.querySelectorAll(".fkp-dynlist-label") || []);
-}
-function dynamicListItemNames(widget) {
-  return dynamicListItemLabels(widget).map(
-    (label) => `${label.textContent || ""}`.trim()
-  );
-}
-function validateUniqueDynamicListItemName(widget, itemNode, value) {
-  const currentLabel = itemNode?.querySelector(".fkp-dynlist-label");
-  return dynamicListItemLabels(widget).some(
-    (label) => label !== currentLabel && `${label.textContent || ""}`.trim() === `${value || ""}`.trim()
-  ) ? message.nameTaken() : true;
-}
-
-// src/validators/validateOutboundJson.ts
-function validateOutboundJson(value, usedTags = []) {
-  const normalized = `${value || ""}`.trim();
-  if (!normalized.length) {
-    return message.required();
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(normalized);
-  } catch {
-    return message.invalidJson();
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return message.invalidJson();
-  }
-  const tag = parsed.tag;
-  if (typeof tag !== "string" || !tag.trim()) {
-    return message.noTag();
-  }
-  return usedTags.some((usedTag) => `${usedTag || ""}`.trim() === tag.trim()) ? message.nameTaken() : true;
-}
-
-// src/forkop/cbi/itemSettings.ts
-var sharedChildPendingSettings = /* @__PURE__ */ new Map();
-function readItemSettingsMap(section_id, settingsKey) {
-  const raw = uci.get(FORKOP_UCI_PACKAGE, section_id, settingsKey);
-  if (!raw) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(`${raw}`);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch (_error) {
-    return {};
-  }
-}
-function itemSettingsFlag(settings, key, defaultValue) {
-  const value = settings ? settings[key] : null;
-  if (value === void 0 || value === null || value === "") {
-    return Boolean(defaultValue);
-  }
-  return value === true || `${value}` === "1";
-}
-function settingValueEquals(left, right) {
-  const normalize2 = (value) => {
-    if (Array.isArray(value)) {
-      return JSON.stringify(value.map((item) => `${item || ""}`));
-    }
-    return value === void 0 || value === null ? "" : `${value}`;
-  };
-  return normalize2(left) === normalize2(right);
-}
-function readChildSettings(itemId, keys, defaults) {
-  const result = Object.assign({}, defaults || {});
-  keys.forEach((key) => {
-    const value = uci.get(FORKOP_UCI_PACKAGE, itemId, key);
-    if (value !== null && value !== void 0) {
-      result[key] = Array.isArray(value) ? value.slice() : value;
-    }
-  });
-  return result;
-}
-function changedSettings(base, next, keys) {
-  const result = {};
-  keys.forEach((key) => {
-    if (!settingValueEquals(base ? base[key] : null, next ? next[key] : null)) {
-      result[key] = next ? next[key] : null;
-    }
-  });
-  return result;
-}
-function hasChangedSettings(settings) {
-  return Object.keys(settings || {}).length > 0;
-}
-function childPendingSettingsStore(option2, section_id) {
-  if (option2.sharedPendingSettingsKey) {
-    const key = `${option2.sharedPendingSettingsKey}:${section_id}`;
-    if (!sharedChildPendingSettings.has(key)) {
-      sharedChildPendingSettings.set(key, {});
-    }
-    return sharedChildPendingSettings.get(key);
-  }
-  if (!option2.pendingChildSettings) {
-    option2.pendingChildSettings = {};
-  }
-  if (!option2.pendingChildSettings[section_id]) {
-    option2.pendingChildSettings[section_id] = {};
-  }
-  return option2.pendingChildSettings[section_id];
-}
-function pendingChildSettings(option2, section_id, value, defaults) {
-  const itemValue = `${value || ""}`.trim();
-  const store2 = childPendingSettingsStore(option2, section_id);
-  store2[itemValue] = Object.assign({}, defaults || {}, store2[itemValue]);
-  return store2[itemValue];
-}
-function clearSharedChildPendingSettings() {
-  sharedChildPendingSettings.clear();
-}
-function clearChildPendingSettings(option2, section_id) {
-  if (option2.sharedPendingSettingsKey) {
-    sharedChildPendingSettings.delete(
-      `${option2.sharedPendingSettingsKey}:${section_id}`
-    );
-    return;
-  }
-  if (option2.pendingChildSettings) {
-    delete option2.pendingChildSettings[section_id];
-  }
-}
-
-// src/forkop/cbi/required.ts
-function isBlank(value) {
-  return `${value ?? ""}`.trim() === "";
-}
-function optionListValues(option2, sectionId) {
-  const formValue2 = option2.formvalue(sectionId);
-  return normalizeDynamicListItems(
-    formValue2 != null ? formValue2 : option2.cfgvalue(sectionId)
-  );
-}
-function required(check) {
-  return function(sectionId, value) {
-    if (isBlank(value)) {
-      return message.required();
-    }
-    return check ? check.call(this, sectionId, value) : true;
-  };
-}
-function requiredList(check) {
-  return function(sectionId, value) {
-    if (isBlank(value)) {
-      return optionListValues(this, sectionId).length ? true : message.required();
-    }
-    return check ? check.call(this, sectionId, value) : true;
-  };
-}
-
-// src/forkop/cbi/childItems.ts
-var SECTION_ID_PREFIXES = {
-  connection_link: "link",
-  fallback_group: "group",
-  fallback_level: "level",
-  section: "section",
-  section_interface: "iface",
-  server: "server",
-  server_client: "client",
-  subscription_url: "sub",
-  tunnel: "tunnel",
-  tunnel_peer: "peer",
-  urltest: "urltest"
-};
-var issuedSectionIds = /* @__PURE__ */ new Set();
-function nextSectionId(typeName) {
-  const prefix = SECTION_ID_PREFIXES[typeName] || typeName;
-  for (let i = 0; i < 100; i += 1) {
-    const id = `${prefix}_${Math.floor(Math.random() * 16777216).toString(16).padStart(6, "0")}`;
-    if (!issuedSectionIds.has(id) && !uci.get(FORKOP_UCI_PACKAGE, id)) {
-      issuedSectionIds.add(id);
-      return id;
-    }
-  }
-  return `${prefix}_${Date.now().toString(16)}`;
-}
-function childOwnerOption(ownerOption) {
-  return ownerOption || "section";
-}
-function childItemOrder(item) {
-  const value = item ? item.order : null;
-  const parsed = Number.parseInt(value == null ? "0" : `${value}`, 10);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-function getChildItemIds(section_id, typeName, ownerOption) {
-  const ownerKey = childOwnerOption(ownerOption);
-  const items = uci.sections(FORKOP_UCI_PACKAGE, typeName).filter((item) => item[ownerKey] === section_id);
-  if (["connection_link", "fallback_level", "tunnel", "tunnel_peer"].includes(
-    typeName
-  )) {
-    items.sort((a, b) => {
-      const orderDiff = childItemOrder(a) - childItemOrder(b);
-      if (orderDiff !== 0) {
-        return orderDiff;
-      }
-      return `${a[".name"] || ""}`.localeCompare(`${b[".name"] || ""}`);
-    });
-  }
-  return items.map((item) => item[".name"]).filter(Boolean);
-}
-function childItemValue(itemId, valueOption, fallback) {
-  if (!valueOption) {
-    return itemId;
-  }
-  const value = uci.get(FORKOP_UCI_PACKAGE, itemId, valueOption);
-  return value == null || value === "" ? fallback || itemId : `${value}`;
-}
-function childItemInputValue(section_id, value, typeName, valueOption, ownerOption) {
-  const itemId = `${value || ""}`;
-  if (isExistingChildItem(section_id, itemId, typeName, ownerOption)) {
-    return childItemValue(itemId, valueOption, itemId);
-  }
-  return itemId;
-}
-function isExistingChildItem(section_id, itemId, typeName, ownerOption) {
-  const ownerKey = childOwnerOption(ownerOption);
-  return Boolean(
-    itemId && uci.get(FORKOP_UCI_PACKAGE, itemId, ".type") === typeName && uci.get(FORKOP_UCI_PACKAGE, itemId, ownerKey) === section_id
-  );
-}
-function createChildItem(section_id, options, inputValue) {
-  const rawValue = `${inputValue || ""}`.trim();
-  if (isExistingChildItem(
-    section_id,
-    rawValue,
-    options.typeName,
-    options.ownerOption
-  )) {
-    return {
-      value: rawValue,
-      text: options.valueOption ? childItemValue(rawValue, options.valueOption, rawValue) : rawValue,
-      created: false
-    };
-  }
-  const requestedId = typeof options.createId === "function" ? `${options.createId(rawValue, section_id) || ""}`.trim() : "";
-  const itemId = requestedId && uci.add(FORKOP_UCI_PACKAGE, options.typeName, requestedId) || requestedId || uci.add(FORKOP_UCI_PACKAGE, options.typeName);
-  uci.set(
-    FORKOP_UCI_PACKAGE,
-    itemId,
-    childOwnerOption(options.ownerOption),
-    section_id
-  );
-  if (options.valueOption) {
-    uci.set(FORKOP_UCI_PACKAGE, itemId, options.valueOption, rawValue);
-  }
-  if (options.defaults && typeof options.defaults === "object") {
-    Object.entries(options.defaults).forEach(([key, value]) => {
-      value = typeof value === "function" ? value(rawValue, section_id, itemId) : value;
-      if (value !== void 0 && value !== null && value !== "") {
-        uci.set(
-          FORKOP_UCI_PACKAGE,
-          itemId,
-          key,
-          Array.isArray(value) ? value.map((item) => `${item || ""}`).filter(Boolean) : `${value}`
-        );
-      }
-    });
-  }
-  return {
-    value: itemId,
-    text: options.valueOption ? rawValue : itemId,
-    created: true
-  };
-}
-function applyChildItemSettings(itemId, settings) {
-  Object.entries(settings || {}).forEach(([key, value]) => {
-    if (!key || key.charAt(0) === ".") {
-      return;
-    }
-    if (settingValueEquals(uci.get(FORKOP_UCI_PACKAGE, itemId, key), value)) {
-      return;
-    }
-    if (value === void 0 || value === null || value === "") {
-      uci.unset(FORKOP_UCI_PACKAGE, itemId, key);
-    } else if (Array.isArray(value)) {
-      const values = value.map((item) => `${item || ""}`.trim()).filter((item) => item.length);
-      if (values.length) {
-        uci.set(FORKOP_UCI_PACKAGE, itemId, key, values);
-      } else {
-        uci.unset(FORKOP_UCI_PACKAGE, itemId, key);
-      }
-    } else {
-      uci.set(FORKOP_UCI_PACKAGE, itemId, key, `${value}`);
-    }
-  });
-}
-function materializeChildItems(section_id, options, inputValue) {
-  const itemIds = [];
-  const seen = /* @__PURE__ */ new Set();
-  const resolved = /* @__PURE__ */ new Map();
-  normalizeDynamicListItems(inputValue).forEach((value) => {
-    let itemId = resolved.get(value);
-    if (itemId == null) {
-      const createdItem = createChildItem(section_id, options, value);
-      itemId = createdItem.value;
-      const stagedSettings = createdItem.created && typeof options.stagedSettings === "function" ? options.stagedSettings(value) : null;
-      if (stagedSettings) {
-        applyChildItemSettings(itemId, stagedSettings);
-      }
-      if (itemId) {
-        resolved.set(value, itemId);
-      }
-    }
-    if (itemId && !seen.has(itemId)) {
-      seen.add(itemId);
-      itemIds.push(itemId);
-    }
-  });
-  return { itemIds, resolved };
-}
-function adoptMaterializedChildItems(option2, section_id, resolved) {
-  let widget = null;
-  try {
-    widget = option2.getUIElement(section_id);
-  } catch (_error) {
-  }
-  if (!widget || !widget.node) {
-    return;
-  }
-  resolved.forEach((itemId, value) => {
-    if (itemId === value) {
-      return;
-    }
-    const item = findDynamicListItemByValue(widget.node, value);
-    if (item) {
-      setDynamicListItemValue(item, itemId);
-    }
-  });
-}
-function removeChildItemsOf(parentId, childType, ownerOption) {
-  getChildItemIds(parentId, childType, ownerOption).forEach(
-    (itemId) => {
-      uci.remove(FORKOP_UCI_PACKAGE, itemId);
-    }
-  );
-}
-function cleanupRemovedChildItems(section_id, typeName, keepValues, ownerOption, removeNested) {
-  const keep = new Set(normalizeDynamicListItems(keepValues));
-  getChildItemIds(section_id, typeName, ownerOption).forEach(
-    (itemId) => {
-      if (!keep.has(itemId)) {
-        removeNested?.(itemId);
-        uci.remove(FORKOP_UCI_PACKAGE, itemId);
-      }
-    }
-  );
-}
-function childItemNameCheck(dialog) {
-  return required((_itemId, value) => dialog.validateName?.(value) ?? true);
-}
-function orderChildItemsByPosition(_ownerId, itemIds) {
-  itemIds.forEach((itemId, index) => {
-    if (uci.get(FORKOP_UCI_PACKAGE, itemId, "order") !== `${index}`) {
-      uci.set(FORKOP_UCI_PACKAGE, itemId, "order", `${index}`);
-    }
-  });
-}
-function parentSectionIdForItem(itemId) {
-  return uci.get(FORKOP_UCI_PACKAGE, itemId, "section") || "";
-}
-
-// src/forkop/cbi/uci.ts
-function getUciSectionName(section2) {
-  return section2 && section2[".name"] ? section2[".name"] : "";
-}
-function getUciSectionLabel(section2) {
-  return section2 && section2.label || getUciSectionName(section2);
-}
-function plainObject(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-function getConfigListValues(section_id, key) {
-  return normalizeOptionValues(uci.get(FORKOP_UCI_PACKAGE, section_id, key));
-}
-function stringArraysEqual(left, right) {
-  const first = normalizeDynamicListItems(left);
-  const second = normalizeDynamicListItems(right);
-  return first.length === second.length && first.every((value, index) => value === second[index]);
-}
-function writeListOption(section_id, key, values) {
-  const normalized = normalizeOptionValues(values);
-  if (stringArraysEqual(getConfigListValues(section_id, key), normalized)) {
-    return;
-  }
-  if (normalized.length) {
-    uci.set(FORKOP_UCI_PACKAGE, section_id, key, normalized);
-  } else {
-    uci.unset(FORKOP_UCI_PACKAGE, section_id, key);
-  }
-}
-
-// src/forkop/cbi/choices.ts
-function keepUnavailableSectionChoice(option2, storedValue) {
-  const value = `${storedValue || ""}`.trim();
-  if (!value || (option2.keylist || []).includes(value)) {
-    option2.unavailableChoice = "";
-    return;
-  }
-  const target2 = (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).find(
-    (section2) => getUciSectionName(section2) === value
-  );
-  option2.unavailableChoice = value;
-  option2.value(
-    value,
-    _("%s (section is unavailable)").format(
-      target2 ? getUciSectionLabel(target2) : value
-    )
-  );
-}
-function validateSectionChoice(option2, value, ownSection) {
-  const section2 = `${value || ""}`.trim();
-  if (!section2) {
-    return message.required();
-  }
-  if (section2 === ownSection) {
-    return message.sectionSelf();
-  }
-  return option2.unavailableChoice && section2 === option2.unavailableChoice ? message.sectionUnavailable() : true;
-}
-function refreshOptionChoices(option2, choices) {
-  delete option2.keylist;
-  delete option2.vallist;
-  (choices || []).forEach((choice) => {
-    if (typeof choice === "object") {
-      option2.value(choice.value, choice.label);
-    } else {
-      option2.value(choice);
-    }
-  });
-}
-
-// src/validators/validateDomain.ts
-function asciiHostname(hostname) {
-  if (!hostname || /[\s@:/]/.test(hostname) || hostname.startsWith(".") || hostname.endsWith(".")) {
-    return null;
-  }
-  try {
-    return new URL(`http://${hostname}`).hostname;
-  } catch {
-    return null;
-  }
-}
-function validAsciiDomain(hostname, requireDot = true) {
-  if (!hostname || hostname.length > 253) {
-    return false;
-  }
-  const parts = hostname.split(".");
-  if (parts.some((part2) => !part2 || part2.length > 63)) {
-    return false;
-  }
-  if (parts.some((part2) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(part2))) {
-    return false;
-  }
-  if (!requireDot) {
-    return true;
-  }
-  if (parts.length < 2) {
-    return false;
-  }
-  const tld = parts[parts.length - 1];
-  return /^(?:[a-z]{2,}|xn--[a-z0-9-]{2,59})$/.test(tld);
-}
-function validateDomain(domain, allowDotTLD = false) {
-  const normalized = `${domain || ""}`.trim();
-  if (allowDotTLD) {
-    const dotTld = normalized.startsWith(".") ? normalized.slice(1) : "";
-    const ascii2 = asciiHostname(dotTld);
-    if (ascii2 && !ascii2.includes(".") && validAsciiDomain(ascii2, false)) {
-      return true;
-    }
-  }
-  const slashIndex = normalized.indexOf("/");
-  const hostname = slashIndex >= 0 ? normalized.slice(0, slashIndex) : normalized;
-  const path = slashIndex >= 0 ? normalized.slice(slashIndex) : "";
-  const ascii = asciiHostname(hostname);
-  return path && /\s/.test(path) || !ascii || !validAsciiDomain(ascii) ? message.invalidDomain() : true;
-}
-
-// src/validators/hostPort.ts
-function unbracketHost(host) {
-  if (host.startsWith("[") && host.endsWith("]")) {
-    return host.slice(1, -1);
-  }
-  return host;
-}
-function isValidHost(host) {
-  const normalizedHost = unbracketHost(host);
-  return isIPv4(normalizedHost) || isIPv6(normalizedHost) || validateDomain(normalizedHost) === true;
-}
-function isValidPort(port2) {
-  const normalized = String(port2 ?? "");
-  const value = Number(normalized);
-  return /^\d+$/.test(normalized) && value >= 1 && value <= 65535;
-}
-function parseHostPort(value) {
-  if (!value) {
-    return null;
-  }
-  if (value.startsWith("[")) {
-    const end = value.indexOf("]");
-    if (end <= 1 || value.slice(end + 1, end + 2) !== ":") {
-      return null;
-    }
-    const parsed2 = {
-      host: value.slice(1, end),
-      port: value.slice(end + 2)
-    };
-    return isValidHost(parsed2.host) ? parsed2 : null;
-  }
-  const firstColon = value.indexOf(":");
-  const lastColon = value.lastIndexOf(":");
-  if (firstColon < 0 || firstColon !== lastColon) {
-    return null;
-  }
-  const parsed = {
-    host: value.slice(0, firstColon),
-    port: value.slice(firstColon + 1)
-  };
-  return isValidHost(parsed.host) ? parsed : null;
-}
-
 // src/validators/validateDns.ts
 var DNS_SCHEMES = /* @__PURE__ */ new Set(["udp", "tcp", "tls", "https", "quic", "h3"]);
 function validateDNS(value, ipOnly = false) {
@@ -18454,4628 +23785,6 @@ var ButtonAddSettingsDynamicList = SettingsDynamicList.extend({
   buttonAdd: true
 });
 
-// src/helpers/escapeHtml.ts
-function escapeHtml(value) {
-  return `${value}`.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-// src/forkop/cbi/annotations.ts
-function createAnnotationKey(annotation) {
-  return `${annotation.start}:${annotation.end}`;
-}
-function addAnnotationIssue(annotationMap, annotation, message2) {
-  const key = createAnnotationKey(annotation);
-  const existing = annotationMap.get(key);
-  if (existing) {
-    if (!existing.messages.includes(message2)) {
-      existing.messages.push(message2);
-    }
-    return;
-  }
-  annotationMap.set(key, {
-    start: annotation.start,
-    end: annotation.end,
-    messages: [message2]
-  });
-}
-function finalizeAnnotations(annotationMap) {
-  return Array.from(annotationMap.values()).map((annotation) => ({
-    start: annotation.start,
-    end: annotation.end,
-    message: annotation.messages.join("; ")
-  })).sort((left, right) => left.start - right.start || left.end - right.end);
-}
-
-// src/validators/validateSavedSize.ts
-var MAX_SAVED_KB = 96;
-function validateSavedSize(value) {
-  const bytes = new TextEncoder().encode(JSON.stringify(`${value ?? ""}`));
-  const kilobytes = Math.ceil(bytes.length / 1024);
-  return kilobytes <= MAX_SAVED_KB ? true : _("At most %d KB, this is %d KB").format(MAX_SAVED_KB, kilobytes);
-}
-
-// src/forkop/cbi/annotatedTextarea.ts
-var ANNOTATED_TEXTAREA_STYLE_ID = "fkp-annotated-textarea-styles";
-function ensureAnnotatedTextareaStyles() {
-  if (typeof document === "undefined" || !document.head || document.getElementById(ANNOTATED_TEXTAREA_STYLE_ID)) {
-    return;
-  }
-  document.head.insertAdjacentHTML(
-    "beforeend",
-    `<style id="${ANNOTATED_TEXTAREA_STYLE_ID}">
-      .fkp-annotated-textarea {
-        position: relative;
-      }
-
-      .fkp-annotated-textarea > textarea {
-        position: relative;
-        z-index: 1;
-        background: transparent !important;
-      }
-
-      .fkp-annotated-textarea__overlay {
-        position: absolute;
-        inset: 0;
-        z-index: 0;
-        pointer-events: none;
-        overflow: hidden;
-        box-sizing: border-box;
-        color: transparent;
-        white-space: pre-wrap;
-        word-break: break-word;
-        overflow-wrap: break-word;
-      }
-
-      .fkp-annotated-textarea__invalid {
-        color: transparent;
-        text-decoration-line: underline;
-        text-decoration-style: wavy;
-        text-decoration-color: var(--error-color-medium, #d44);
-        text-decoration-thickness: 1.5px;
-        text-underline-offset: 2px;
-        text-decoration-skip-ink: none;
-      }
-    </style>`
-  );
-}
-function applyTextareaInputAttributes(textarea) {
-  textarea.setAttribute("spellcheck", "false");
-  textarea.setAttribute("autocomplete", "off");
-  textarea.setAttribute("autocorrect", "off");
-  textarea.setAttribute("autocapitalize", "off");
-  textarea.setAttribute("data-gramm", "false");
-  textarea.setAttribute("data-gramm_editor", "false");
-  textarea.setAttribute("data-enable-grammarly", "false");
-  textarea.style.resize = "vertical";
-  textarea.style.maxWidth = "100%";
-  const getRowsMinHeight = () => {
-    const rows = Number.parseInt(textarea.getAttribute("rows") || "0", 10);
-    if (!rows || typeof window === "undefined") {
-      return 0;
-    }
-    const style = window.getComputedStyle(textarea);
-    const fontSize = Number.parseFloat(style.fontSize) || 16;
-    const lineHeight = Number.parseFloat(style.lineHeight) || Math.ceil(fontSize * 1.2);
-    const verticalPadding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
-    const verticalBorder = (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
-    return Math.ceil(rows * lineHeight + verticalPadding + verticalBorder);
-  };
-  const applyMinHeight = () => {
-    if (textarea.hasAttribute("data-fkp-default-min-height")) {
-      return true;
-    }
-    textarea.style.minHeight = "";
-    const rowsHeight = textarea.style.height ? 0 : textarea.offsetHeight;
-    if (rowsHeight > 0) {
-      textarea.setAttribute("data-fkp-default-min-height", `${rowsHeight}`);
-      textarea.style.minHeight = `${rowsHeight}px`;
-      return true;
-    }
-    const estimate = getRowsMinHeight();
-    if (estimate > 0) {
-      textarea.style.minHeight = `${estimate}px`;
-    }
-    return false;
-  };
-  if (!applyMinHeight() && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-    window.requestAnimationFrame(() => {
-      if (!applyMinHeight()) {
-        window.setTimeout(applyMinHeight, 0);
-      }
-    });
-  }
-  textarea.addEventListener("focus", applyMinHeight);
-  textarea.addEventListener("pointerdown", applyMinHeight);
-}
-function syncAnnotatedTextareaOverlay(textarea, wrapper, overlay) {
-  if (typeof window === "undefined" || !textarea || !wrapper || !overlay || typeof window.getComputedStyle !== "function") {
-    return;
-  }
-  const style = window.getComputedStyle(textarea);
-  wrapper.style.backgroundColor = style.backgroundColor;
-  wrapper.style.borderRadius = style.borderRadius;
-  overlay.style.font = style.font;
-  overlay.style.lineHeight = style.lineHeight;
-  overlay.style.letterSpacing = style.letterSpacing;
-  overlay.style.paddingTop = style.paddingTop;
-  overlay.style.paddingRight = style.paddingRight;
-  overlay.style.paddingBottom = style.paddingBottom;
-  overlay.style.paddingLeft = style.paddingLeft;
-  overlay.style.borderTopWidth = style.borderTopWidth;
-  overlay.style.borderRightWidth = style.borderRightWidth;
-  overlay.style.borderBottomWidth = style.borderBottomWidth;
-  overlay.style.borderLeftWidth = style.borderLeftWidth;
-  overlay.style.borderStyle = "solid";
-  overlay.style.borderColor = "transparent";
-  overlay.style.textAlign = style.textAlign;
-  overlay.style.direction = style.direction;
-  overlay.style.tabSize = style.tabSize;
-  overlay.style.textIndent = style.textIndent;
-  overlay.style.textTransform = style.textTransform;
-  overlay.style.boxSizing = style.boxSizing;
-  overlay.style.scrollPaddingTop = style.scrollPaddingTop;
-  overlay.scrollTop = textarea.scrollTop;
-  overlay.scrollLeft = textarea.scrollLeft;
-}
-function renderAnnotatedTextareaOverlay(value, annotations) {
-  const text8 = value ? `${value}` : "";
-  const normalizedAnnotations = Array.isArray(annotations) ? annotations : [];
-  if (!text8.length) {
-    return "&#8203;";
-  }
-  if (!normalizedAnnotations.length) {
-    return `${escapeHtml(text8)}${text8.endsWith("\n") ? "\n " : ""}`;
-  }
-  let cursor2 = 0;
-  let html = "";
-  normalizedAnnotations.forEach((annotation) => {
-    if (annotation.start < cursor2 || annotation.start >= annotation.end || annotation.start < 0) {
-      return;
-    }
-    html += escapeHtml(text8.slice(cursor2, annotation.start));
-    html += `<span class="fkp-annotated-textarea__invalid">${escapeHtml(
-      text8.slice(annotation.start, annotation.end)
-    )}</span>`;
-    cursor2 = annotation.end;
-  });
-  html += escapeHtml(text8.slice(cursor2));
-  if (text8.endsWith("\n")) {
-    html += "\n ";
-  }
-  return html;
-}
-function attachAnnotatedTextarea(textarea, analyzer) {
-  if (!textarea || typeof analyzer !== "function") {
-    return;
-  }
-  ensureAnnotatedTextareaStyles();
-  if (textarea.__forkopAnnotatedTextareaController) {
-    textarea.__forkopAnnotatedTextareaController.analyzer = analyzer;
-    textarea.__forkopAnnotatedTextareaController.update();
-    return;
-  }
-  const wrapper = textarea.parentNode;
-  if (!wrapper) {
-    return;
-  }
-  wrapper.classList.add("fkp-annotated-textarea");
-  const overlay = document.createElement("div");
-  overlay.className = "fkp-annotated-textarea__overlay";
-  overlay.setAttribute("aria-hidden", "true");
-  wrapper.insertBefore(overlay, textarea.nextSibling);
-  const controller = {
-    analyzer,
-    textarea,
-    wrapper,
-    overlay,
-    update() {
-      const analysis = this.analyzer(this.textarea.value);
-      this.overlay.innerHTML = renderAnnotatedTextareaOverlay(
-        this.textarea.value,
-        analysis.annotations
-      );
-      syncAnnotatedTextareaOverlay(this.textarea, this.wrapper, this.overlay);
-    }
-  };
-  textarea.__forkopAnnotatedTextareaController = controller;
-  const updateAnnotatedTextarea = () => controller.update();
-  textarea.addEventListener("input", updateAnnotatedTextarea);
-  textarea.addEventListener("change", updateAnnotatedTextarea);
-  textarea.addEventListener("scroll", updateAnnotatedTextarea, {
-    passive: true
-  });
-  textarea.addEventListener("keyup", updateAnnotatedTextarea);
-  if (typeof ResizeObserver === "function") {
-    const resizeObserver = new ResizeObserver(() => controller.update());
-    resizeObserver.observe(textarea);
-    controller.resizeObserver = resizeObserver;
-  }
-  controller.update();
-}
-function parseCommentAwareListTokens(value) {
-  const text8 = value ? `${value}` : "";
-  const tokens = [];
-  const lines3 = text8.split(/\r\n|\r|\n/);
-  const newlines = text8.match(/\r\n|\r|\n/g) || [];
-  let offset = 0;
-  lines3.forEach((line, index) => {
-    const hashIndex = line.indexOf("#");
-    const slashIndex = line.indexOf("//");
-    let commentIndex = -1;
-    if (hashIndex >= 0 && slashIndex >= 0) {
-      commentIndex = Math.min(hashIndex, slashIndex);
-    } else if (hashIndex >= 0) {
-      commentIndex = hashIndex;
-    } else if (slashIndex >= 0) {
-      commentIndex = slashIndex;
-    }
-    const source = commentIndex >= 0 ? line.slice(0, commentIndex) : line;
-    const matcher = /[^,\s]+/g;
-    let match;
-    while ((match = matcher.exec(source)) !== null) {
-      tokens.push({
-        value: match[0],
-        start: offset + match.index,
-        end: offset + match.index + match[0].length
-      });
-    }
-    offset += line.length + (newlines[index] ? newlines[index].length : 0);
-  });
-  return tokens;
-}
-function analyzeTextListValue(value, validateItem, options = {}) {
-  const tokens = parseCommentAwareListTokens(value ? `${value}` : "");
-  const duplicateMessage = options.duplicateMessage || message.duplicate();
-  const annotationMap = /* @__PURE__ */ new Map();
-  const errors = [];
-  const seen = /* @__PURE__ */ new Set();
-  tokens.forEach((token) => {
-    if (typeof validateItem === "function") {
-      const validation = validateItem(token.value);
-      if (validation !== true) {
-        errors.push(`${token.value}: ${validation}`);
-        addAnnotationIssue(annotationMap, token, validation);
-      }
-    }
-    const normalized = options.normalizeDuplicateValue ? options.normalizeDuplicateValue(token.value) : token.value;
-    if (!normalized) {
-      return;
-    }
-    if (seen.has(normalized)) {
-      errors.push(`${token.value}: ${duplicateMessage}`);
-      addAnnotationIssue(annotationMap, token, duplicateMessage);
-      return;
-    }
-    seen.add(normalized);
-  });
-  if (!errors.length) {
-    return { valid: true, message: "", annotations: [] };
-  }
-  return {
-    valid: false,
-    message: errors.join("\n"),
-    annotations: finalizeAnnotations(annotationMap)
-  };
-}
-function configureTextareaOption(option2, analyzer) {
-  const originalRenderWidget = option2.renderWidget;
-  let validate = option2.validate;
-  const validateWithSize = function(section_id, value) {
-    const size = validateSavedSize(value);
-    if (size !== true) return size;
-    return validate ? validate.call(this, section_id, value) : true;
-  };
-  option2.renderWidget = function(section_id, option_index, cfgvalue) {
-    if (this.validate !== validateWithSize) {
-      validate = this.validate;
-      this.validate = validateWithSize;
-    }
-    const node = originalRenderWidget.call(
-      this,
-      section_id,
-      option_index,
-      cfgvalue
-    );
-    const textarea = node && typeof node.querySelector === "function" ? node.querySelector("textarea") : node;
-    if (textarea) {
-      applyTextareaInputAttributes(textarea);
-      textarea.addEventListener("input", () => {
-        node.dispatchEvent(new CustomEvent("widget-change", { bubbles: true }));
-      });
-      if (typeof analyzer === "function") {
-        attachAnnotatedTextarea(textarea, analyzer);
-      }
-    }
-    return node;
-  };
-}
-
-// src/forkop/cbi/modal.ts
-function reportRefusedSave(error, dialog) {
-  if (dialog?.querySelector(".cbi-input-invalid")) {
-    return;
-  }
-  const message2 = error instanceof Error ? error.message : `${error ?? ""}`;
-  showToast(message2.trim() || _("Settings not saved"), "error");
-}
-function saveSectionModal(sectionRef, modalMap, ev) {
-  const mapNode = sectionRef.getActiveModalMap();
-  const activeMap = dom.findClassInstance(mapNode);
-  let saved = activeMap.save(void 0, true);
-  for (let map = activeMap.parent; map; map = map.parent) {
-    const parent = map;
-    saved = saved.then(() => parent.load()).then(() => parent.reset());
-  }
-  return saved.then(() => sectionRef.handleModalCancel(modalMap, ev, true)).then(
-    () => true,
-    (error) => {
-      reportRefusedSave(error, mapNode);
-      return false;
-    }
-  );
-}
-function modalOptionFormValue(modalMap, section_id, optionName) {
-  const lookup = modalMap && typeof modalMap.lookupOption === "function" ? modalMap.lookupOption(optionName, section_id) : null;
-  return lookup ? lookup[0].formvalue(lookup[1]) : null;
-}
-var SINGLE_FIELD_MODAL_STYLE_ID = "fkp-single-field-modal-styles";
-function cleanFormSectionData(sectionData) {
-  const result = {};
-  Object.entries(sectionData || {}).forEach(
-    ([key, value]) => {
-      if (!key || key.charAt(0) === ".") {
-        return;
-      }
-      result[key] = Array.isArray(value) ? value.slice() : value;
-    }
-  );
-  return result;
-}
-var SINGLE_FIELD_MODAL_CLASS = "fkp-single-field-modal";
-function ensureSingleFieldModalStyles() {
-  if (typeof document === "undefined" || !document.head || document.getElementById(SINGLE_FIELD_MODAL_STYLE_ID)) {
-    return;
-  }
-  document.head.insertAdjacentHTML(
-    "beforeend",
-    `<style id="${SINGLE_FIELD_MODAL_STYLE_ID}">
-      .${SINGLE_FIELD_MODAL_CLASS} .cbi-value-title {
-        display: none;
-      }
-
-      .${SINGLE_FIELD_MODAL_CLASS} .cbi-value-field {
-        width: 100%;
-        max-width: 100%;
-        flex: 1 1 auto;
-        float: none;
-        padding-left: 0;
-        margin-left: 0;
-      }
-
-      .${SINGLE_FIELD_MODAL_CLASS} .cbi-value {
-        margin-bottom: 0;
-      }
-    </style>`
-  );
-}
-function renderStackedJsonSettingsModal(title, map, onSave, options = {}) {
-  const modal = document.querySelector("#modal_overlay > .modal.cbi-modal");
-  const activeMap = modal ? modal.querySelector(".cbi-map:not(.hidden)") : null;
-  const buttonRow = modal ? modal.querySelector("div.button-row") : null;
-  const heading = modal ? modal.querySelector("h4") : null;
-  if (!modal || !activeMap || !buttonRow || !heading) {
-    return Promise.resolve();
-  }
-  return map.render().then((nodes) => {
-    if (options.singleField) {
-      ensureSingleFieldModalStyles();
-      nodes.classList.add(SINGLE_FIELD_MODAL_CLASS);
-    }
-    const titleNode = textE("span", {}, title ? ` \xBB ${title}` : "");
-    const originalButtonClass = buttonRow.getAttribute("class") || "";
-    const originalButtonNodes = Array.from(buttonRow.childNodes);
-    let closed = false;
-    let saveButton;
-    const restoreButtonRow = () => {
-      buttonRow.textContent = "";
-      originalButtonNodes.forEach((node) => buttonRow.appendChild(node));
-      buttonRow.setAttribute("class", originalButtonClass);
-    };
-    const close = () => {
-      if (closed) {
-        return;
-      }
-      closed = true;
-      if (nodes.parentNode) {
-        nodes.parentNode.removeChild(nodes);
-      }
-      if (titleNode.parentNode) {
-        titleNode.parentNode.removeChild(titleNode);
-      }
-      activeMap.classList.remove("hidden");
-      restoreButtonRow();
-    };
-    const save = () => {
-      if (saveButton) {
-        saveButton.disabled = true;
-      }
-      return map.parse().then(
-        () => Promise.resolve(
-          onSave(cleanFormSectionData(map.data.get(map.config, "settings")))
-        )
-      ).then(close).catch((error) => {
-        reportRefusedSave(error, nodes);
-        if (saveButton) {
-          saveButton.disabled = false;
-        }
-      });
-    };
-    buttonRow.textContent = "";
-    buttonRow.append(
-      // Leaving a stacked dialog puts the parent back rather than closing anything.
-      textE(
-        "button",
-        {
-          class: "btn cbi-button",
-          click: close
-        },
-        _("Back")
-      ),
-      " ",
-      ...(() => {
-        saveButton = textE(
-          "button",
-          {
-            class: "btn cbi-button cbi-button-positive important",
-            click: save
-          },
-          options.saveLabel || _("Save")
-        );
-        const action = options.secondaryAction;
-        return action ? [
-          textE(
-            "span",
-            {
-              style: "display: inline-flex; align-items: center; gap: 4px"
-            },
-            [
-              renderButton({
-                classNames: ["cbi-button", "cbi-button-neutral"],
-                icon: action.icon,
-                text: action.label,
-                onClick: () => action.run(save)
-              }),
-              saveButton
-            ]
-          )
-        ] : [saveButton];
-      })()
-    );
-    heading.appendChild(titleNode);
-    activeMap.classList.add("hidden");
-    activeMap.parentNode.insertBefore(nodes, activeMap.nextElementSibling);
-  });
-}
-function showChildItemSettingsModal(section_id, itemValue, option2, settings) {
-  const value = `${itemValue || ""}`.trim();
-  const existing = isExistingChildItem(
-    section_id,
-    value,
-    settings.typeName,
-    settings.ownerOption
-  );
-  const inputValue = childItemInputValue(
-    section_id,
-    value,
-    settings.typeName,
-    settings.valueOption,
-    settings.ownerOption
-  );
-  const defaults = typeof settings.defaults === "function" ? settings.defaults(inputValue, existing) : Object.assign({}, settings.defaults || {});
-  const initialSettings = existing ? readChildSettings(value, settings.keys, defaults) : Object.assign(
-    {},
-    // An item still being added has nothing to restore and takes fresh defaults.
-    inputValue ? pendingChildSettings(option2, section_id, inputValue, defaults) : defaults
-  );
-  const data = {
-    settings: Object.assign({}, initialSettings)
-  };
-  const map = new form.JSONMap(data);
-  const itemSection = map.section(form.NamedSection, "settings");
-  itemSection.anonymous = true;
-  itemSection.addremove = false;
-  settings.addOptions(itemSection, {
-    parentSectionId: () => section_id,
-    ownerId: () => value || section_id,
-    itemValue: () => inputValue,
-    listOption: option2,
-    validateName: settings.validateName
-  });
-  return renderStackedJsonSettingsModal(
-    settings.title(inputValue),
-    map,
-    (nextSettings) => {
-      if (existing) {
-        const diff = changedSettings(
-          initialSettings,
-          nextSettings,
-          settings.keys
-        );
-        if (hasChangedSettings(diff)) {
-          applyChildItemSettings(value, diff);
-        }
-        if (typeof settings.afterSave === "function") {
-          settings.afterSave(value, inputValue, nextSettings, existing);
-        }
-        return;
-      }
-      const nextInputValue = `${nextSettings[settings.valueOption ?? ""] || inputValue || ""}`.trim();
-      const store2 = childPendingSettingsStore(option2, section_id);
-      if (nextInputValue !== inputValue) {
-        delete store2[inputValue];
-        setDynamicListItemValue(settings.itemNode, nextInputValue);
-      }
-      store2[nextInputValue] = nextSettings;
-      if (typeof settings.afterSave === "function") {
-        settings.afterSave(value, nextInputValue, nextSettings, existing);
-      }
-    }
-  );
-}
-function setModalOptionValue(map, option2, value) {
-  map.data.set(map.config, "settings", option2.option, value);
-  const element3 = typeof option2.getUIElement === "function" ? option2.getUIElement("settings") : null;
-  if (element3 && typeof element3.setValue === "function") {
-    element3.setValue(value);
-    element3.triggerValidation();
-  }
-}
-
-// src/helpers/getProxyUrlName.ts
-function getProxyUrlName(url) {
-  const link = `${url ?? ""}`;
-  const scheme = link.includes("://") ? link.slice(0, link.indexOf("://")).toLowerCase() : "";
-  if (scheme === "vmess") {
-    const name = vmessName(link.slice("vmess://".length));
-    if (name) {
-      return name;
-    }
-  }
-  const marker = link.indexOf("#");
-  if (marker >= 0) {
-    return percentDecode(link.slice(marker + 1));
-  }
-  return scheme === "tt" ? trustTunnelLinkName(link.slice("tt://".length)) : "";
-}
-function vmessName(source) {
-  let payload = source;
-  if (!payload.startsWith("{")) {
-    const encoded = payload.split(/[@?#]/, 1)[0].replace(/-/g, "+").replace(/_/g, "/");
-    try {
-      payload = new TextDecoder().decode(
-        Uint8Array.from(
-          atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=")),
-          (character) => character.charCodeAt(0)
-        )
-      );
-    } catch {
-      return "";
-    }
-  }
-  try {
-    const name = JSON.parse(payload)?.ps;
-    return name ? `${name}` : "";
-  } catch {
-    return "";
-  }
-}
-function percentDecode(value) {
-  const bytes = [];
-  const encoder = new TextEncoder();
-  for (let i = 0; i < value.length; ) {
-    const hex2 = value.slice(i + 1, i + 3);
-    if (value[i] === "%" && /^[0-9A-Fa-f]{2}$/.test(hex2)) {
-      bytes.push(parseInt(hex2, 16));
-      i += 3;
-      continue;
-    }
-    const character = String.fromCodePoint(value.codePointAt(i));
-    bytes.push(...encoder.encode(character));
-    i += character.length;
-  }
-  return new TextDecoder().decode(new Uint8Array(bytes));
-}
-
-// src/helpers/nextNumberedName.ts
-function nextNumberedName(prefix, taken, separator = " #") {
-  const marker = `${prefix}${separator}`;
-  const highest = Math.max(
-    0,
-    ...taken.map((name) => {
-      const label = `${name}`.trim();
-      const digits = label.slice(marker.length);
-      return label.startsWith(marker) && /^\d+$/.test(digits) ? Number(digits) : 0;
-    })
-  );
-  return `${marker}${highest + 1}`;
-}
-
-// src/validators/validatePath.ts
-function validatePath(value) {
-  if (!value) {
-    return message.required();
-  }
-  return /^\/[a-zA-Z0-9_\-/.]+$/.test(value) ? true : message.invalidPath();
-}
-
-// src/validators/validateUrl.ts
-function validateUrl(url, protocols = ["http:", "https:"]) {
-  if (!protocols.some((p) => url.indexOf(p + "//") === 0)) {
-    return url.length ? _("Only %s").format(protocols.map((p) => `${p}//`).join(", ")) : message.invalidUrl();
-  }
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.startsWith("[") ? parsed.hostname.slice(1, -1) : parsed.hostname;
-    return (isValidHost(host) || host === "localhost") && (!parsed.port || isValidPort(parsed.port)) ? true : message.invalidUrl();
-  } catch (_e) {
-    return message.invalidUrl();
-  }
-}
-function validateUrlField(value) {
-  const url = `${value || ""}`.trim();
-  return url ? validateUrl(url) : message.required();
-}
-
-// src/forkop/tabs/sections/validators.ts
-function validateRegex(value) {
-  if (!value || !value.length) {
-    return true;
-  }
-  try {
-    new RegExp(value.replace(/^\(\?i\)/, "").replace(/\(\?P</g, "(?<"));
-    return true;
-  } catch (_error) {
-    return message.invalidRegex();
-  }
-}
-
-// src/forkop/tabs/sections/subscriptions/overrides.ts
-function subscriptionOverrideKeys() {
-  return [
-    "override_prefix",
-    "override_suffix",
-    "override_rename",
-    "override_patch"
-  ];
-}
-var OVERRIDE_PATCH_PLACEHOLDER = [
-  "{",
-  '  "packet_encoding": "xudp",',
-  '  "tls": {',
-  '    "utls": {',
-  '      "enabled": true,',
-  '      "fingerprint": "chrome"',
-  "    }",
-  "  }",
-  "}"
-].join("\n");
-var RESERVED_OVERRIDE_PATCH_PATHS = ["detour"];
-function reservedOverridePatchPath(document2) {
-  return RESERVED_OVERRIDE_PATCH_PATHS.find((path) => {
-    let node = document2;
-    for (const segment of path.split(".")) {
-      if (!node || typeof node !== "object" || Array.isArray(node)) {
-        return false;
-      }
-      node = node[segment];
-    }
-    return node !== void 0 && node !== null;
-  });
-}
-function subscriptionRenameLines(value) {
-  const lines3 = Array.isArray(value) ? value : value ? [value] : [];
-  return lines3.map((line) => `${line ?? ""}`.trim()).filter(Boolean);
-}
-function validateRenameReplacement(replacement) {
-  return /\$[0-9]+[A-Za-z_]/.test(`${replacement}`.replace(/\$\$/g, "")) ? _("Before a letter, write ${1} instead of $1") : true;
-}
-function showSubscriptionOverrideModal(parentMap, itemId) {
-  const read = (key) => parentMap.data.get(parentMap.config, itemId, key);
-  const settings = {};
-  subscriptionOverrideKeys().forEach((key) => {
-    settings[key] = key === "override_rename" ? subscriptionRenameLines(read(key)) : `${read(key) ?? ""}`;
-  });
-  const data = { settings };
-  const map = new form.JSONMap(data);
-  const itemSection = map.section(form.NamedSection, "settings");
-  itemSection.anonymous = true;
-  itemSection.addremove = false;
-  let o = itemSection.option(
-    form.Value,
-    "override_prefix",
-    _("Name prefix"),
-    _("Added in front of every server name")
-  );
-  o.rmempty = true;
-  o = itemSection.option(
-    form.Value,
-    "override_suffix",
-    _("Name suffix"),
-    _("Added after every server name")
-  );
-  o.rmempty = true;
-  o = itemSection.option(
-    form.DynamicList,
-    "override_rename",
-    _("Rename servers"),
-    _(
-      "One rule per line: pattern => replacement, applied in order. The pattern is a regular expression, $1 in the replacement keeps a captured group and ${1} keeps it in front of a letter. Example: ^HK-(.*)$ => Hong Kong $1"
-    )
-  );
-  o.rmempty = true;
-  o.validate = function(_sectionId, value) {
-    const normalized = `${value || ""}`.trim();
-    if (!normalized) {
-      return true;
-    }
-    const separator = normalized.indexOf("=>");
-    const pattern = separator < 0 ? "" : normalized.slice(0, separator).trim();
-    if (!pattern) {
-      return _("Format: pattern => replacement");
-    }
-    const patternError = validateRegex(pattern);
-    if (patternError !== true) {
-      return patternError;
-    }
-    return validateRenameReplacement(normalized.slice(separator + 2).trim());
-  };
-  const patchOption = itemSection.option(
-    form.TextValue,
-    "override_patch",
-    "JSON",
-    _(
-      "A JSON object merged into every server. Parameters a server does not support are skipped, matching parameters are overwritten"
-    )
-  );
-  patchOption.placeholder = OVERRIDE_PATCH_PLACEHOLDER;
-  patchOption.rows = 10;
-  patchOption.wrap = "soft";
-  patchOption.textarea = true;
-  patchOption.rmempty = true;
-  patchOption.validate = function(_sectionId, value) {
-    const normalized = `${value || ""}`.trim();
-    if (!normalized) {
-      return true;
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(normalized);
-    } catch (_error) {
-      return message.invalidJson();
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return message.invalidJson();
-    }
-    const reserved = reservedOverridePatchPath(parsed);
-    if (reserved) {
-      return _("%s is set by the cascade connection").format(reserved);
-    }
-    return true;
-  };
-  configureTextareaOption(patchOption);
-  return renderStackedJsonSettingsModal(
-    _("Server parameters"),
-    map,
-    (saved) => {
-      subscriptionOverrideKeys().forEach((key) => {
-        const value = key === "override_rename" ? subscriptionRenameLines(saved[key]) : `${saved[key] ?? ""}`.trim();
-        if (value.length) {
-          parentMap.data.set(parentMap.config, itemId, key, value);
-        } else {
-          parentMap.data.unset(parentMap.config, itemId, key);
-        }
-      });
-    }
-  );
-}
-
-// src/forkop/tabs/sections/subscriptions/model.ts
-var defaultSubscriptionHeaderLines = [];
-var defaultSubscriptionHeadersPromise = null;
-function loadDefaultSubscriptionHeaders() {
-  if (defaultSubscriptionHeadersPromise) {
-    return defaultSubscriptionHeadersPromise;
-  }
-  defaultSubscriptionHeadersPromise = fs.exec("/usr/bin/forkop", ["get_subscription_default_headers"]).then((response) => {
-    if (response.code) {
-      throw new Error(_("Failed to load default subscription headers"));
-    }
-    const parsed = JSON.parse(response.stdout || "[]");
-    if (!Array.isArray(parsed)) {
-      throw new Error(_("Failed to load default subscription headers"));
-    }
-    defaultSubscriptionHeaderLines = parsed.map((value) => `${value || ""}`.trim()).filter(Boolean);
-    return defaultSubscriptionHeaderLines.slice();
-  }).catch((error) => {
-    defaultSubscriptionHeadersPromise = null;
-    throw error;
-  });
-  return defaultSubscriptionHeadersPromise;
-}
-function optionMapValue(option2, section_id, key) {
-  const value = option2 && option2.map && option2.map.data ? option2.map.data.get(option2.map.config, section_id, key) : uci.get(FORKOP_UCI_PACKAGE, section_id, key);
-  return value == null ? "" : value;
-}
-function currentOptionValue(option2, section_id, key) {
-  const value = modalOptionFormValue(option2.map, section_id, key);
-  return value == null ? optionMapValue(option2, section_id, key) : value;
-}
-function remoteSubscriptionUrlSettingsKeys() {
-  return [
-    "subscription_update_enabled",
-    "subscription_update_interval",
-    "download_via_proxy_enabled",
-    "download_via_proxy_section",
-    "header",
-    "show_dashboard_metadata"
-  ];
-}
-function subscriptionUrlSettingsKeys() {
-  return [
-    ...remoteSubscriptionUrlSettingsKeys(),
-    "tag",
-    "detour_section",
-    "server_filter_mode",
-    "include_outbounds",
-    "include_regex",
-    "exclude_outbounds",
-    "exclude_types",
-    "exclude_regex",
-    ...subscriptionOverrideKeys()
-  ];
-}
-function applyRemoteSubscriptionUrlSettings(itemId, settings) {
-  const remote = {};
-  remoteSubscriptionUrlSettingsKeys().forEach((key) => {
-    remote[key] = settings[key];
-  });
-  applyChildItemSettings(itemId, remote);
-}
-function cleanupRemoteSubscriptionUrlSettings(itemId) {
-  remoteSubscriptionUrlSettingsKeys().forEach(
-    (key) => uci.unset(FORKOP_UCI_PACKAGE, itemId, key)
-  );
-}
-function defaultSubscriptionUrlSettings(headers = [], tag = "sub1", remote = true) {
-  const settings = {
-    tag,
-    server_filter_mode: "all"
-  };
-  if (remote) {
-    Object.assign(settings, {
-      subscription_update_enabled: "1",
-      subscription_update_interval: "1h",
-      download_via_proxy_enabled: "0",
-      header: Array.isArray(headers) ? headers.slice() : [],
-      show_dashboard_metadata: "1"
-    });
-  }
-  return settings;
-}
-function listedSubscriptionValues(sectionId, option2) {
-  return liveListValues(option2, sectionId) || getChildItemIds(sectionId, "subscription_url");
-}
-function liveListValues(option2, sectionId) {
-  let values = null;
-  try {
-    values = option2 && option2.formvalue ? option2.formvalue(sectionId) : null;
-  } catch (_error) {
-    return null;
-  }
-  return Array.isArray(values) ? values.map((value) => `${value || ""}`.trim()).filter(Boolean) : null;
-}
-function listedSubscriptionTag(sectionId, value) {
-  return isExistingChildItem(sectionId, value, "subscription_url") ? `${uci.get(FORKOP_UCI_PACKAGE, value, "tag") || ""}`.trim() : "";
-}
-function configuredSubscriptionTags(sectionId, option2, excluded = [], values = listedSubscriptionValues(sectionId, option2)) {
-  return values.filter((value) => !excluded.includes(value)).map((value) => listedSubscriptionTag(sectionId, value)).filter(Boolean);
-}
-function nextSubscriptionTag(sectionId, option2, values = listedSubscriptionValues(sectionId, option2)) {
-  return nextNumberedName(
-    "sub",
-    configuredSubscriptionTags(sectionId, option2, [], values),
-    ""
-  );
-}
-function subscriptionListItemLabel(sectionId, value) {
-  return textE(
-    "span",
-    { class: "fkp-dynlist-label" },
-    listedSubscriptionTag(sectionId, value) || childItemInputValue(sectionId, value, "subscription_url", "url")
-  );
-}
-function parseSubscriptionUrlEntry(value) {
-  const normalized = value ? `${value}`.trim() : "";
-  if (!normalized.length) {
-    return { valid: true, url: "" };
-  }
-  if (normalized.includes("|")) {
-    return {
-      valid: false,
-      message: _("Set the User-Agent under Headers")
-    };
-  }
-  return { valid: true, url: normalized };
-}
-function isRemoteSubscriptionSource(value) {
-  const source = `${value || ""}`.trim();
-  return source.startsWith("http://") || source.startsWith("https://");
-}
-function validateSubscriptionUrlEntry(_section_id, value) {
-  if (!value || value.length === 0) {
-    return true;
-  }
-  const parsed = parseSubscriptionUrlEntry(value);
-  if (!parsed.valid) {
-    return parsed.message;
-  }
-  const validation = isRemoteSubscriptionSource(parsed.url) ? validateUrl(`${parsed.url}`) : validatePath(`${parsed.url}`);
-  return validation === true ? true : message.urlOrPath();
-}
-
-// src/forkop/tabs/sections/constants.ts
-var RULE_SET_ITEM_SETTINGS_KEY = "rule_set_settings";
-var ROUTING_ACTIONS = ["connection", "bypass", "block"];
-var JSON_ENDPOINT_PLACEHOLDER = [
-  "{",
-  '  "type": "wireguard",',
-  '  "tag": "my-endpoint",',
-  '  "address": ["10.0.0.2/32"],',
-  '  "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="',
-  "}"
-].join("\n");
-var CONNECTION_OUTBOUND_SOURCES = [
-  "connection_link",
-  "subscription_url",
-  "interfaces",
-  "tunnels",
-  "outbound_jsons"
-];
-
-// src/forkop/tabs/sections/references.ts
-function missingConnectionOutbound(modalMap, section_id) {
-  const action = modalOptionFormValue(modalMap, section_id, "action");
-  if (action !== "connection") {
-    return false;
-  }
-  return !CONNECTION_OUTBOUND_SOURCES.some(
-    (optionName) => normalizeDynamicListItems(
-      modalOptionFormValue(modalMap, section_id, optionName)
-    ).length > 0
-  );
-}
-function missingDnsMatcher(modalMap, section_id) {
-  if (modalOptionFormValue(modalMap, section_id, "action") !== "dns") {
-    return false;
-  }
-  const value = (name) => modalOptionFormValue(modalMap, section_id, name);
-  return !parseCommentAwareListTokens(value("_dns_destinations")).length && !["community_lists", "_dns_rule_set", "fully_routed_ips"].some(
-    (name) => normalizeDynamicListItems(value(name)).length > 0
-  );
-}
-function isDetourTargetSection(section2, currentSectionId) {
-  const sectionName = getUciSectionName(section2);
-  const action = section2 && section2.action || "";
-  return !!sectionName && sectionName !== currentSectionId && section2.enabled !== "0" && DETOUR_TARGET_ACTIONS.includes(action);
-}
-function getOutboundDetourTargetSections(currentSectionId) {
-  return (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).filter(
-    (section2) => isDetourTargetSection(section2, currentSectionId)
-  );
-}
-function refreshOutboundDetourSectionOptionValues(option2, sectionId) {
-  option2.keylist = [];
-  option2.vallist = [];
-  getOutboundDetourTargetSections(sectionId).forEach((targetSection) => {
-    option2.value(
-      getUciSectionName(targetSection),
-      getUciSectionLabel(targetSection)
-    );
-  });
-}
-function tailscaleDetourSectionValue(detour, currentSectionId) {
-  const wanted = `${detour || ""}`.trim();
-  if (!wanted) {
-    return "";
-  }
-  const target2 = getOutboundDetourTargetSections(currentSectionId).find(
-    (section2) => getUciSectionLabel(section2) === wanted
-  );
-  return target2 ? getUciSectionName(target2) : wanted;
-}
-function tailscaleDetourTag(sectionId) {
-  sectionId = `${sectionId || ""}`.trim();
-  if (!sectionId) {
-    return "";
-  }
-  const target2 = (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).find(
-    (section2) => getUciSectionName(section2) === sectionId
-  );
-  return target2 ? getUciSectionLabel(target2) : sectionId;
-}
-function refreshDnsDetourSectionOptionValues(option2, sectionId) {
-  option2.keylist = [];
-  option2.vallist = [];
-  (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).filter((section2) => isDetourTargetSection(section2, sectionId)).forEach((targetSection) => {
-    option2.value(
-      getUciSectionName(targetSection),
-      getUciSectionLabel(targetSection)
-    );
-  });
-}
-function dependsOnRoutingAction(option2) {
-  ROUTING_ACTIONS.forEach((action) => option2.depends("action", action));
-  return option2;
-}
-function dependsOnRuleConditions(option2) {
-  const routingConditions = [
-    "destinations",
-    "community_lists",
-    "rule_set",
-    "ports"
-  ];
-  ROUTING_ACTIONS.forEach(
-    (action) => routingConditions.forEach(
-      (condition) => option2.depends({ action, [condition]: /\S/ })
-    )
-  );
-  ["_dns_destinations", "community_lists", "rule_set", "_dns_rule_set"].forEach(
-    (condition) => option2.depends({ action: "dns", [condition]: /\S/ })
-  );
-  return option2;
-}
-function subscriptionDownloadTargetChoices(section_id) {
-  return (uci.sections(FORKOP_UCI_PACKAGE, "section") || []).filter((section2) => isDetourTargetSection(section2, section_id)).map((section2) => ({
-    value: getUciSectionName(section2),
-    label: getUciSectionLabel(section2)
-  }));
-}
-
-// src/helpers/material.ts
-var PRIVATE_KEY_LABELS = ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"];
-function isRouterPath(value) {
-  return /^\/[^\n]*$/.test(value.trim());
-}
-function splitCertificateAndKey(text8) {
-  const blocks = Array.from(
-    `${text8 || ""}`.matchAll(
-      /-----BEGIN ([A-Z0-9 ]+)-----[\s\S]*?-----END \1-----/g
-    )
-  );
-  const certificates = blocks.filter((block) => block[1] === "CERTIFICATE").map((block) => block[0].replace(/\r/g, ""));
-  const keys = blocks.filter(
-    (block) => [...PRIVATE_KEY_LABELS, "ENCRYPTED PRIVATE KEY"].includes(block[1])
-  ).map((block) => block[0].replace(/\r/g, ""));
-  return certificates.length && keys.length === 1 ? { certificate: certificates.join("\n"), key: keys[0] } : null;
-}
-function certificatesCheck(text8) {
-  const blocks = pemBlocks(text8).filter(
-    (block) => block.label === "CERTIFICATE"
-  );
-  return blocks.length && blocks.every((block) => {
-    const der = decodeBase64(block.body);
-    return der && isCertificate(der);
-  }) ? true : _("Invalid PEM certificate");
-}
-function isEncrypted(block) {
-  return block.label === "ENCRYPTED PRIVATE KEY" || block.headers.some((header) => /ENCRYPTED/.test(header));
-}
-function isEncryptedKey(value) {
-  return pemBlocks(`${value ?? ""}`).some(isEncrypted);
-}
-function keyCheck(text8, passphrase) {
-  const blocks = pemBlocks(text8);
-  if (!passphrase && blocks.some(isEncrypted)) {
-    return _(
-      "Remove the key passphrase: openssl pkey -in key.pem -out plain.pem"
-    );
-  }
-  const labels = passphrase ? [...PRIVATE_KEY_LABELS, "ENCRYPTED PRIVATE KEY"] : PRIVATE_KEY_LABELS;
-  const keys = blocks.filter((block) => labels.includes(block.label));
-  return keys.length === 1 && decodeBase64(keys[0].body) ? true : _("Invalid PEM private key");
-}
-function staticKeyCheck(text8) {
-  const block = pemBlocks(text8).find(
-    (item) => item.label === "OpenVPN Static key V1"
-  );
-  return block && /^[0-9a-fA-F]{512}$/.test(block.body) ? true : _("Invalid OpenVPN static key");
-}
-function cryptV2Check(text8) {
-  const block = pemBlocks(text8).find(
-    (item) => item.label === "OpenVPN tls-crypt-v2 client key"
-  );
-  return block && decodeBase64(block.body) ? true : _("Invalid tls-crypt-v2 key");
-}
-function checkMaterial(kind, value) {
-  const text8 = `${value ?? ""}`.trim();
-  if (!text8 || isRouterPath(text8)) return true;
-  switch (kind) {
-    case "ca":
-    case "certificate":
-      return certificatesCheck(text8);
-    case "key":
-    case "passphrase-key":
-      return keyCheck(text8, kind === "passphrase-key");
-    case "static":
-      return staticKeyCheck(text8);
-    default:
-      return cryptV2Check(text8);
-  }
-}
-
-// src/helpers/parseOpenVPNConfig.ts
-var OPENVPN_DEFAULT_PORT = 1194;
-var OPENVPN_DEFAULT_DATA_CIPHERS = [
-  "AES-256-GCM",
-  "AES-128-GCM",
-  "CHACHA20-POLY1305"
-];
-var IGNORED = /* @__PURE__ */ new Set([
-  "auth-nocache",
-  "block-ipv6",
-  "block-outside-dns",
-  "cd",
-  "chroot",
-  "client",
-  "client-nat",
-  "connect-retry",
-  "connect-retry-max",
-  "connect-timeout",
-  "daemon",
-  "dev-node",
-  "dev-type",
-  "dhcp-option",
-  "disable-dco",
-  "down",
-  "down-pre",
-  "explicit-exit-notify",
-  "fast-io",
-  "float",
-  "group",
-  "hand-window",
-  "http-proxy-retry",
-  "ifconfig-nowarn",
-  "ignore-unknown-option",
-  "inactive",
-  "ip-win32",
-  "ipchange",
-  "key-method",
-  "link-mtu",
-  "local",
-  "log",
-  "log-append",
-  "lport",
-  "machine-readable-output",
-  "management",
-  "management-hold",
-  "management-query-passwords",
-  "mark",
-  "mute",
-  "mute-replay-warnings",
-  "ncp-disable",
-  "nobind",
-  "persist-key",
-  "persist-local-ip",
-  "persist-remote-ip",
-  "persist-tun",
-  "ping-timer-rem",
-  "providers",
-  "pull",
-  "pull-filter",
-  "push-peer-info",
-  "rcvbuf",
-  "redirect-gateway",
-  "redirect-private",
-  "register-dns",
-  "remap-usr1",
-  "resolv-retry",
-  "route",
-  "route-delay",
-  "route-gateway",
-  "route-ipv6",
-  "route-method",
-  "route-metric",
-  "route-noexec",
-  "route-nopull",
-  "route-pre-down",
-  "route-up",
-  "script-security",
-  "server-poll-timeout",
-  "setenv",
-  "setenv-opt",
-  "single-session",
-  "sndbuf",
-  "status",
-  "status-version",
-  "tls-client",
-  "tls-exit",
-  "tls-timeout",
-  "topology",
-  "tran-window",
-  "tun-ipv6",
-  "tun-mtu-extra",
-  "txqueuelen",
-  "up",
-  "up-delay",
-  "up-restart",
-  "user",
-  "verb",
-  "windows-driver",
-  "writepid"
-]);
-var SKIPPED = /* @__PURE__ */ new Set([
-  "auth-retry",
-  "crl-verify",
-  "http-proxy",
-  "http-proxy-option",
-  "remote-cert-ku",
-  "reneg-bytes",
-  "reneg-pkts",
-  "replay-window",
-  "socks-proxy",
-  "static-challenge",
-  "tls-ciphersuites",
-  "tls-groups",
-  "tls-version-max",
-  "verify-hash"
-]);
-var SERVER_DIRECTIVES = /* @__PURE__ */ new Set([
-  "mode",
-  "server",
-  "server-bridge",
-  "tls-server",
-  "dh",
-  "client-config-dir",
-  "ifconfig-pool"
-]);
-var OS_KEY_DIRECTIVES = /* @__PURE__ */ new Set([
-  "cryptoapicert",
-  "pkcs11-id",
-  "pkcs11-providers",
-  "management-external-key",
-  "management-external-cert"
-]);
-var ImportError = class extends Error {
-};
-function fail(message2) {
-  throw new ImportError(message2);
-}
-function tokenize(line) {
-  const tokens = [];
-  let token = "";
-  let quote = "";
-  let active = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    if (quote) {
-      if (char === quote) quote = "";
-      else if (char === "\\" && quote === '"' && i + 1 < line.length) {
-        i += 1;
-        token += line[i];
-      } else token += char;
-      continue;
-    }
-    if (/\s/.test(char)) {
-      if (active) tokens.push(token);
-      token = "";
-      active = false;
-      continue;
-    }
-    if (!active && (char === "#" || char === ";")) break;
-    active = true;
-    if (char === '"' || char === "'") quote = char;
-    else if (char === "\\" && i + 1 < line.length) {
-      i += 1;
-      token += line[i];
-    } else token += char;
-  }
-  if (active) tokens.push(token);
-  return tokens;
-}
-function readDirectives(lines3, closing) {
-  const directives = [];
-  while (lines3.length) {
-    const line = lines3.shift();
-    const trimmed3 = line.trim();
-    if (closing && trimmed3.toLowerCase() === `</${closing}>`) return directives;
-    const open = /^<([A-Za-z0-9-]+)>$/.exec(trimmed3);
-    if (!open) {
-      const tokens = tokenize(line);
-      if (tokens.length) {
-        directives.push({
-          name: tokens[0].replace(/^--/, "").toLowerCase(),
-          args: tokens.slice(1)
-        });
-      }
-      continue;
-    }
-    const name = open[1].toLowerCase();
-    if (name === "connection") {
-      directives.push({
-        name,
-        args: [],
-        children: readDirectives(lines3, name)
-      });
-      continue;
-    }
-    const content = [];
-    let closed = false;
-    while (lines3.length) {
-      const inner = lines3.shift();
-      if (inner.trim().toLowerCase() === `</${name}>`) {
-        closed = true;
-        break;
-      }
-      content.push(inner);
-    }
-    if (!closed) fail(_("The <%s> block is not closed").format(open[1]));
-    directives.push({ name, args: [], inline: content.join("\n").trim() });
-  }
-  if (closing) fail(_("The <%s> block is not closed").format(closing));
-  return directives;
-}
-function basename(path) {
-  return path.split(/[\\/]/).pop().toLowerCase();
-}
-function isInlineReference(value) {
-  return /^\[\[?inline\]?\]$/i.test(`${value || ""}`);
-}
-function lines(value) {
-  return value.split(/\r?\n/).map((line) => line.trimEnd());
-}
-function number(value, directive) {
-  if (!/^\d+$/.test(`${value ?? ""}`)) {
-    fail(_("%s: needs a whole number").format(directive));
-  }
-  return Number(value);
-}
-function port(value, directive) {
-  const result = number(value, directive);
-  if (result < 1 || result > 65535) {
-    fail(_("%s: invalid port %s").format(directive, value));
-  }
-  return result;
-}
-function transport2(value, directive) {
-  const proto = `${value || ""}`.toLowerCase();
-  if (/^udp[46]?$/.test(proto)) return "udp";
-  if (/^tcp[46]?(-client)?$/.test(proto)) return "tcp";
-  if (/^tcp[46]?-server$/.test(proto)) {
-    fail(_("This is a server configuration, not a client profile"));
-  }
-  return fail(_("%s: unsupported protocol %s").format(directive, value));
-}
-function cipherName(value) {
-  return `${value || ""}`.toUpperCase();
-}
-function digestName(value) {
-  const name = `${value || ""}`.toUpperCase().replace(/^SHA-/, "SHA");
-  return name === "RMD160" ? "RIPEMD160" : name;
-}
-function netmaskLength(mask) {
-  const parts = `${mask || ""}`.split(".");
-  if (parts.length !== 4 || parts.some((part2) => !/^\d{1,3}$/.test(part2))) {
-    return -1;
-  }
-  const bits = parts.map((part2) => Number(part2).toString(2).padStart(8, "0")).join("");
-  return /^1*0*$/.test(bits) && bits.length === 32 ? bits.indexOf("0") : -1;
-}
-function looksLikeOpenVPNConfig(input) {
-  return /^\s*(client|remote|dev|proto|tls-client|<ca>|<connection>)(\s|$)/im.test(
-    `${input || ""}`
-  );
-}
-function material(state, directive, kind) {
-  let content = directive.inline;
-  if (content == null) {
-    const reference = directive.args[0];
-    if (!reference || isInlineReference(reference)) {
-      content = state.blocks.get(directive.name);
-      if (content == null) {
-        fail(_("%s is empty").format(directive.name));
-      }
-    } else {
-      content = state.files[basename(reference)];
-      if (content == null) {
-        fail(
-          _("Missing file %s: select it together with the profile").format(
-            basename(reference)
-          )
-        );
-      }
-    }
-  }
-  const check = checkMaterial(kind, content.trim());
-  if (check !== true) fail(`${directive.name}: ${check}`);
-  return content.trim();
-}
-function inlineDirection(directive) {
-  const value = directive.args[1];
-  return directive.inline == null && value != null ? value : "";
-}
-function addRemote(state, directive, network2) {
-  const [server2, remotePort, proto] = directive.args;
-  if (!server2) fail(_("remote: no server"));
-  if (remotePort != null) port(remotePort, "remote");
-  state.remotes.push({
-    server: server2,
-    port: remotePort || "",
-    network: proto ? transport2(proto, "remote") : network2
-  });
-}
-function readConnection(state, directive) {
-  const before = state.remotes.length;
-  let network2 = "";
-  let connectionPort = "";
-  for (const child of directive.children || []) {
-    if (child.name === "proto") network2 = transport2(child.args[0], "proto");
-    else if (child.name === "port" || child.name === "rport") {
-      port(child.args[0], child.name);
-      connectionPort = child.args[0];
-    } else if (child.name === "remote") addRemote(state, child, "");
-  }
-  state.remotes.slice(before).forEach((remote) => {
-    remote.port || (remote.port = connectionPort);
-    remote.network || (remote.network = network2);
-  });
-}
-function readCompression(state, directive) {
-  const { endpoint } = state;
-  delete endpoint.compression;
-  delete endpoint.compression_lzo;
-  if (directive.name === "comp-lzo") {
-    const mode = `${directive.args[0] || "adaptive"}`.toLowerCase();
-    if (!["yes", "no", "adaptive"].includes(mode)) {
-      fail(_("comp-lzo: unsupported mode %s").format(directive.args[0]));
-    }
-    endpoint.compression_lzo = mode;
-    return;
-  }
-  const algorithm = `${directive.args[0] || "stub"}`.toLowerCase();
-  if (algorithm === "lzo") endpoint.compression_lzo = "yes";
-  else if (["lz4", "lz4-v2", "stub", "stub-v2"].includes(algorithm)) {
-    endpoint.compression = algorithm;
-  } else if (algorithm !== "migrate") {
-    fail(_("compress: unsupported algorithm %s").format(directive.args[0]));
-  }
-}
-function readDirective(state, directive) {
-  const { name, args } = directive;
-  const { endpoint, tls } = state;
-  if (IGNORED.has(name)) return;
-  if (SKIPPED.has(name)) {
-    state.skipped.add(name);
-    return;
-  }
-  if (SERVER_DIRECTIVES.has(name)) {
-    fail(_("This is a server configuration, not a client profile"));
-  }
-  if (OS_KEY_DIRECTIVES.has(name)) {
-    fail(_("The key is kept by the system or a token and cannot be exported"));
-  }
-  switch (name) {
-    case "dev":
-      if (/^tap/i.test(args[0] || "")) {
-        fail(_("TAP (layer 2) is not supported, only TUN"));
-      }
-      return;
-    case "proto":
-      state.network = transport2(args[0], name);
-      return;
-    case "port":
-    case "rport":
-      port(args[0], name);
-      state.port = args[0];
-      return;
-    case "remote":
-      addRemote(state, directive, "");
-      return;
-    case "connection":
-      readConnection(state, directive);
-      return;
-    case "remote-random":
-      endpoint.remote_random = true;
-      return;
-    case "ca":
-      tls.certificate = lines(material(state, directive, "ca"));
-      return;
-    case "cert":
-      tls.client_certificate = lines(material(state, directive, "certificate"));
-      return;
-    case "extra-certs":
-      tls.extra_certificates = lines(material(state, directive, "certificate"));
-      return;
-    case "key":
-      tls.client_key = lines(material(state, directive, "key"));
-      return;
-    case "pkcs12":
-      fail(
-        _(
-          "PKCS#12 is not supported: export the certificate and the key as PEM"
-        )
-      );
-      return;
-    case "askpass":
-      fail(
-        _("Remove the key passphrase: openssl pkey -in key.pem -out plain.pem")
-      );
-      return;
-    case "tls-auth":
-      state.wrap = {
-        type: "tls_auth",
-        key: lines(material(state, directive, "static"))
-      };
-      state.wrapDirection = inlineDirection(directive);
-      return;
-    case "tls-crypt":
-      state.wrap = {
-        type: "tls_crypt",
-        key: lines(material(state, directive, "static"))
-      };
-      return;
-    case "tls-crypt-v2":
-      state.wrap = {
-        type: "tls_crypt_v2",
-        key: lines(material(state, directive, "crypt-v2"))
-      };
-      return;
-    case "secret":
-      state.staticKey = material(state, directive, "static");
-      state.staticDirection = inlineDirection(directive);
-      return;
-    case "key-direction":
-      state.keyDirection = args[0] || "";
-      return;
-    case "auth-user-pass":
-      state.login = directive;
-      return;
-    case "verify-x509-name": {
-      if (!args[0]) fail(_("verify-x509-name: no name"));
-      const type = `${args[1] || "subject"}`.toLowerCase();
-      if (!["subject", "name", "name-prefix"].includes(type)) {
-        fail(_("verify-x509-name: unsupported type %s").format(args[1]));
-      }
-      tls.server_name = args[0];
-      tls.server_name_type = type;
-      return;
-    }
-    case "remote-cert-tls":
-      state.remoteCertTls = `${args[0] || ""}`.toLowerCase();
-      return;
-    case "remote-cert-eku":
-      if (/^(TLS Web Server Authentication|serverAuth|1\.3\.6\.1\.5\.5\.7\.3\.1)$/i.test(
-        args.join(" ")
-      )) {
-        state.remoteCertTls = "server";
-      } else {
-        state.skipped.add(name);
-      }
-      return;
-    case "ns-cert-type":
-      state.nsCertType = `${args[0] || ""}`.toLowerCase();
-      return;
-    case "peer-fingerprint": {
-      const fingerprints = `${directive.inline ?? args.join(" ")}`.split(/[\s,;]+/).filter(Boolean).map((value) => value.replace(/:/g, "").toLowerCase());
-      if (!fingerprints.length || fingerprints.some((value) => !/^[0-9a-f]{64}$/.test(value))) {
-        fail(_("peer-fingerprint: SHA-256 only"));
-      }
-      tls.peer_fingerprint = fingerprints;
-      return;
-    }
-    case "tls-version-min":
-      tls.version_min = args[0];
-      return;
-    case "tls-cert-profile":
-      tls.certificate_profile = `${args[0] || ""}`.toLowerCase();
-      return;
-    case "tls-cipher":
-      tls.cipher = args[0];
-      return;
-    case "cipher":
-      state.cipher = cipherName(args[0]);
-      return;
-    case "data-ciphers":
-    case "ncp-ciphers":
-      state.dataCiphers = `${args[0] || ""}`.split(":").filter(Boolean).map(cipherName);
-      return;
-    case "data-ciphers-fallback":
-      state.fallback = cipherName(args[0]);
-      return;
-    case "auth":
-      endpoint.auth = digestName(args[0]);
-      return;
-    case "comp-lzo":
-    case "compress":
-      readCompression(state, directive);
-      return;
-    case "allow-compression":
-      endpoint.allow_compression = `${args[0] || ""}`.toLowerCase();
-      return;
-    case "tun-mtu":
-      endpoint.mtu = number(args[0], name);
-      return;
-    case "fragment":
-      endpoint.fragment = number(args[0], name);
-      return;
-    case "mssfix":
-      if (args[0] != null) {
-        const value = number(args[0], name);
-        if (value === 0) endpoint.mss_fix_disabled = true;
-        else endpoint.mss_fix = value;
-      }
-      return;
-    case "ping":
-      endpoint.ping_interval = number(args[0], name);
-      return;
-    case "ping-restart":
-      endpoint.ping_restart = number(args[0], name);
-      return;
-    case "keepalive":
-      endpoint.ping_interval = number(args[0], name);
-      endpoint.ping_restart = number(args[1], name);
-      return;
-    case "reneg-sec":
-      endpoint.renegotiate_interval = number(args[0], name);
-      return;
-    case "ifconfig": {
-      const length = netmaskLength(args[1]);
-      if (!args[0] || !args[1]) fail(_("ifconfig: needs two addresses"));
-      if (length >= 0 && length < 31) {
-        state.addresses.push(`${args[0]}/${length}`);
-      } else {
-        state.addresses.push(`${args[0]}/32`);
-        state.peerAddress = args[1];
-      }
-      return;
-    }
-    case "ifconfig-ipv6":
-      if (!args[0]) fail(_("ifconfig-ipv6: needs an address"));
-      state.addresses.push(args[0].includes("/") ? args[0] : `${args[0]}/128`);
-      state.peerAddress6 = args[1] || "";
-      return;
-    default:
-      state.skipped.add(name);
-      return;
-  }
-}
-function seconds(value) {
-  return `${value}s`;
-}
-function finishServers(state) {
-  const { endpoint } = state;
-  const networks = state.remotes.map(
-    (remote) => remote.network || state.network
-  );
-  endpoint.network = networks[0];
-  const servers2 = state.remotes.map((remote, index) => {
-    const entry = {
-      server: remote.server,
-      server_port: port(remote.port || state.port, "remote")
-    };
-    if (networks[index] !== networks[0]) entry.network = networks[index];
-    return entry;
-  });
-  if (servers2.length === 1) Object.assign(endpoint, servers2[0]);
-  else endpoint.servers = servers2;
-  if (networks[0] === "tcp") delete endpoint.fragment;
-}
-function finishTimers(state) {
-  const { endpoint } = state;
-  if (endpoint.ping_interval != null) {
-    endpoint.ping_interval = seconds(endpoint.ping_interval);
-  }
-  if (endpoint.ping_restart === 0) {
-    delete endpoint.ping_restart;
-    endpoint.ping_restart_disabled = true;
-  } else if (endpoint.ping_restart != null) {
-    endpoint.ping_restart = seconds(endpoint.ping_restart);
-  }
-  if (endpoint.renegotiate_interval === 0) {
-    delete endpoint.renegotiate_interval;
-    endpoint.renegotiate_disabled = true;
-  } else if (endpoint.renegotiate_interval != null) {
-    endpoint.renegotiate_interval = seconds(endpoint.renegotiate_interval);
-  }
-}
-function keyDirectionName(value) {
-  return value === "0" ? "server" : value === "1" ? "client" : "";
-}
-function finishStaticKey(state) {
-  const { endpoint } = state;
-  endpoint.mode = "static_key";
-  endpoint.static_key = lines(state.staticKey);
-  const direction = keyDirectionName(
-    state.staticDirection || state.keyDirection
-  );
-  if (direction) endpoint.key_direction = direction;
-  endpoint.cipher = state.cipher || "BF-CBC";
-  if (/-(GCM|POLY1305)$/.test(`${endpoint.cipher}`)) {
-    fail(_("A static key profile needs a CBC cipher"));
-  }
-  if (!state.addresses.length) {
-    fail(_("A static key profile needs ifconfig"));
-  }
-  endpoint.address = state.addresses;
-  if (state.peerAddress) endpoint.peer_address = state.peerAddress;
-  if (state.peerAddress6) endpoint.peer_address_ipv6 = state.peerAddress6;
-  for (const key of [
-    "compression",
-    "compression_lzo",
-    "allow_compression",
-    "renegotiate_interval",
-    "renegotiate_disabled"
-  ]) {
-    delete endpoint[key];
-  }
-}
-function finishTls(state) {
-  const { endpoint, tls } = state;
-  if (!tls.certificate && !tls.peer_fingerprint) {
-    fail(_("No CA certificate (ca)"));
-  }
-  if (!tls.client_certificate !== !tls.client_key) {
-    fail(
-      tls.client_certificate ? _("cert without key") : _("key without cert")
-    );
-  }
-  if (tls.extra_certificates) {
-    tls.client_certificate = [
-      ...tls.client_certificate || [],
-      ...tls.extra_certificates
-    ];
-    delete tls.extra_certificates;
-  }
-  if (state.wrap) {
-    if (state.wrap.type === "tls_auth") {
-      const direction = keyDirectionName(
-        state.wrapDirection || state.keyDirection
-      );
-      if (direction) state.wrap.direction = direction;
-    }
-    tls.control_wrap = state.wrap;
-  }
-  if (state.remoteCertTls !== "server") {
-    tls.remote_certificate_tls = "none";
-    if (state.nsCertType === "server") tls.ns_certificate_type = "server";
-  }
-  endpoint.tls = tls;
-  const fallback = state.fallback || state.cipher;
-  const ciphers = state.dataCiphers || OPENVPN_DEFAULT_DATA_CIPHERS;
-  if (state.cipher && !ciphers.includes(state.cipher)) {
-    endpoint.data_ciphers = [...ciphers, state.cipher];
-  } else if (state.dataCiphers) {
-    endpoint.data_ciphers = state.dataCiphers;
-  }
-  if (fallback) endpoint.data_ciphers_fallback = fallback;
-  if (!endpoint.allow_compression && (["yes", "adaptive"].includes(`${endpoint.compression_lzo}`) || ["lz4", "lz4-v2"].includes(`${endpoint.compression}`))) {
-    endpoint.allow_compression = "asym";
-  }
-  const login = state.login;
-  if (login) {
-    const reference = login.args[0];
-    const content = login.inline ?? (reference && !isInlineReference(reference) ? state.files[basename(reference)] : state.blocks.get("auth-user-pass"));
-    const [username = "", password = ""] = `${content || ""}`.split(/\r?\n/);
-    if (username) endpoint.username = username;
-    if (password) endpoint.password = password;
-  }
-}
-function buildEndpoint(input, files) {
-  const directives = readDirectives(`${input || ""}`.split(/\r?\n/));
-  const state = {
-    files: Object.fromEntries(
-      Object.entries(files).map(([name, content]) => [basename(name), content])
-    ),
-    blocks: new Map(
-      directives.filter((directive) => directive.inline != null).map((directive) => [directive.name, directive.inline])
-    ),
-    skipped: /* @__PURE__ */ new Set(),
-    endpoint: { type: "openvpn-client" },
-    tls: {},
-    remotes: [],
-    network: "udp",
-    port: `${OPENVPN_DEFAULT_PORT}`,
-    staticKey: "",
-    staticDirection: "",
-    keyDirection: "",
-    wrap: null,
-    wrapDirection: "",
-    cipher: "",
-    dataCiphers: null,
-    fallback: "",
-    remoteCertTls: "",
-    nsCertType: "",
-    login: null,
-    addresses: [],
-    peerAddress: "",
-    peerAddress6: ""
-  };
-  directives.forEach((directive) => readDirective(state, directive));
-  if (!state.remotes.length) {
-    fail(
-      looksLikeOpenVPNConfig(input) ? _("No remote directive") : _("This is not an OpenVPN profile")
-    );
-  }
-  finishServers(state);
-  finishTimers(state);
-  if (state.staticKey) finishStaticKey(state);
-  else finishTls(state);
-  return {
-    endpoint: state.endpoint,
-    login: !state.staticKey && !!state.login,
-    skipped: [...state.skipped].sort()
-  };
-}
-function parseOpenVPNConfig(input, files = {}) {
-  try {
-    return { valid: true, ...buildEndpoint(input, files) };
-  } catch (error) {
-    if (error instanceof ImportError) {
-      return { valid: false, message: error.message };
-    }
-    throw error;
-  }
-}
-
-// src/validators/validateSubnet.ts
-function validateSubnet(value) {
-  const [ip, cidr, extra] = value.split("/");
-  if (!ip || extra !== void 0 || !isIPv4(ip) && !isIPv6(ip)) {
-    return message.invalidIpOrSubnet();
-  }
-  if ((ip === "0.0.0.0" || ip === "::") && cidr == null) {
-    return _("Address %s is not allowed").format(ip);
-  }
-  if (cidr !== void 0) {
-    const maxPrefix = isIPv6(ip) ? 128 : 32;
-    if (!/^(?:0|[1-9]\d*)$/.test(cidr) || Number(cidr) > maxPrefix) {
-      return message.prefixRange(0, maxPrefix);
-    }
-  }
-  return true;
-}
-
-// src/forkop/tabs/sections/tunnels/openvpn.ts
-var DATA_CIPHERS = [
-  "AES-256-GCM",
-  "AES-128-GCM",
-  "CHACHA20-POLY1305",
-  "AES-192-GCM",
-  "AES-256-CBC",
-  "AES-192-CBC",
-  "AES-128-CBC",
-  "CAMELLIA-256-CBC",
-  "CAMELLIA-128-CBC",
-  "BF-CBC",
-  "NONE"
-];
-var STATIC_CIPHERS = DATA_CIPHERS.filter(
-  (cipher) => !/-(GCM|POLY1305)$/.test(cipher)
-);
-var DIGESTS = ["SHA1", "SHA256", "SHA384", "SHA512", "SHA224", "MD5"];
-var COMPRESSIONS = {
-  stub: { compression: "stub" },
-  "stub-v2": { compression: "stub-v2" },
-  lz4: { compression: "lz4", allow_compression: "asym" },
-  "lz4-v2": { compression: "lz4-v2", allow_compression: "asym" },
-  "lzo-no": { compression_lzo: "no" },
-  "lzo-yes": { compression_lzo: "yes", allow_compression: "asym" },
-  "lzo-adaptive": { compression_lzo: "adaptive", allow_compression: "asym" }
-};
-var COMPRESSION_LABELS = {
-  stub: "compress stub",
-  "stub-v2": "compress stub-v2",
-  lz4: "compress lz4",
-  "lz4-v2": "compress lz4-v2",
-  "lzo-no": "comp-lzo no",
-  "lzo-yes": "comp-lzo yes",
-  "lzo-adaptive": "comp-lzo adaptive"
-};
-var MANAGED = [
-  "type",
-  "tag",
-  "mode",
-  "network",
-  "server",
-  "server_port",
-  "servers",
-  "remote_random",
-  "username",
-  "password",
-  "tls",
-  "static_key",
-  "static_key_path",
-  "key_direction",
-  "cipher",
-  "address",
-  "peer_address",
-  "peer_address_ipv6",
-  "data_ciphers",
-  "data_ciphers_fallback",
-  "auth",
-  "compression",
-  "compression_lzo",
-  "allow_compression",
-  "mtu",
-  "fragment",
-  "mss_fix",
-  "mss_fix_disabled",
-  "ping_interval",
-  "ping_restart",
-  "ping_restart_disabled",
-  "renegotiate_interval",
-  "renegotiate_disabled"
-];
-var MANAGED_TLS = [
-  "certificate",
-  "certificate_path",
-  "client_certificate",
-  "client_certificate_path",
-  "client_key",
-  "client_key_path",
-  "control_wrap",
-  "server_name",
-  "server_name_type",
-  "remote_certificate_tls",
-  "ns_certificate_type",
-  "peer_fingerprint",
-  "certificate_profile",
-  "version_min",
-  "cipher"
-];
-var ADVANCED_DEFAULTS = {
-  openvpn_remote_random: "0",
-  openvpn_server_name: "",
-  openvpn_server_name_type: "name",
-  openvpn_verify_purpose: "server",
-  openvpn_peer_fingerprint: [],
-  openvpn_certificate_profile: "",
-  openvpn_tls_version_min: "",
-  openvpn_tls_cipher: "",
-  openvpn_data_ciphers: [],
-  openvpn_data_ciphers_fallback: "",
-  openvpn_auth: "",
-  openvpn_compression: "",
-  openvpn_mtu: "",
-  openvpn_fragment: "",
-  openvpn_mss_fix: "",
-  openvpn_ping_interval: "",
-  openvpn_ping_restart: "",
-  openvpn_renegotiate: ""
-};
-function text5(value) {
-  return `${value ?? ""}`;
-}
-function trimmed(value) {
-  return text5(value).trim();
-}
-function list(value) {
-  return value == null ? [] : Array.isArray(value) ? value.map(text5) : [text5(value)];
-}
-function material2(object, key) {
-  const content = list(object[key]).join("\n").trim();
-  return content || trimmed(object[`${key}_path`]);
-}
-function setMaterial(object, key, value) {
-  const content = trimmed(value);
-  if (!content) return;
-  if (isRouterPath(content)) {
-    object[`${key}_path`] = content;
-  } else {
-    object[key] = content.split(/\r?\n/).map((line) => line.trimEnd());
-  }
-}
-function secondsValue(value) {
-  const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(trimmed(value));
-  if (!match || !trimmed(value)) return trimmed(value);
-  const [, hours = "0", minutes = "0", seconds3 = "0"] = match;
-  return `${Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds3)}`;
-}
-function formatServer(server2, port2, network2) {
-  const host = trimmed(server2);
-  const address = isIPv6(host) ? `[${host}]` : host;
-  const scheme = network2 ? `${network2}://` : "";
-  return `${scheme}${address}:${port2 ?? OPENVPN_DEFAULT_PORT}`;
-}
-function parseOpenVPNServer(value) {
-  let rest = trimmed(value);
-  let network2 = "";
-  const scheme = /^(udp|tcp):\/\//i.exec(rest);
-  if (scheme) {
-    network2 = scheme[1].toLowerCase();
-    rest = rest.slice(scheme[0].length);
-  }
-  const hostPort = parseHostPort(rest);
-  if (hostPort) {
-    return isValidPort(hostPort.port) ? {
-      server: unbracketHost(hostPort.host),
-      port: Number(hostPort.port),
-      network: network2
-    } : null;
-  }
-  return rest && !rest.includes("/") && isValidHost(rest) ? { server: unbracketHost(rest), port: OPENVPN_DEFAULT_PORT, network: network2 } : null;
-}
-function compressionValue(endpoint) {
-  const lzo = trimmed(endpoint.compression_lzo);
-  if (["no", "yes", "adaptive"].includes(lzo)) return `lzo-${lzo}`;
-  const compression = trimmed(endpoint.compression);
-  return COMPRESSIONS[compression] ? compression : "";
-}
-function verifyPurpose(tls) {
-  if (trimmed(tls.remote_certificate_tls) !== "none") return "server";
-  return trimmed(tls.ns_certificate_type) === "server" ? "ns" : "none";
-}
-function keyDirectionValue(value) {
-  return value === "client" ? "1" : value === "server" ? "0" : "both";
-}
-function keyDirectionName2(value) {
-  return value === "0" ? "server" : value === "both" ? "" : "client";
-}
-function advancedInUse(settings) {
-  return Object.entries(ADVANCED_DEFAULTS).some(
-    ([key, empty]) => Array.isArray(empty) ? normalizeOptionValues(settings[key]).length > 0 : trimmed(settings[key]) !== trimmed(empty)
-  );
-}
-function preservedFields(endpoint) {
-  const preserved = {};
-  Object.entries(endpoint).forEach(([key, value]) => {
-    if (!MANAGED.includes(key)) preserved[key] = value;
-  });
-  const tls = endpoint.tls || {};
-  const preservedTls = {};
-  Object.entries(tls).forEach(([key, value]) => {
-    if (!MANAGED_TLS.includes(key)) preservedTls[key] = value;
-  });
-  if (Object.keys(preservedTls).length) preserved.tls = preservedTls;
-  return preserved;
-}
-function openVPNInitialSettings(endpoint) {
-  const tls = endpoint.tls || {};
-  const wrap = tls.control_wrap || {};
-  const network2 = trimmed(endpoint.network).replace(/[46]$/, "") || "udp";
-  const staticMode = endpoint.mode === "static_key";
-  const servers2 = Array.isArray(endpoint.servers) && endpoint.servers.length ? endpoint.servers.map((entry) => {
-    const own = trimmed(entry.network).replace(/[46]$/, "");
-    return formatServer(
-      entry.server,
-      entry.server_port,
-      own && own !== network2 ? own : ""
-    );
-  }) : trimmed(endpoint.server) ? [formatServer(endpoint.server, endpoint.server_port, "")] : [];
-  const lzo = compressionValue(endpoint);
-  const settings = {
-    openvpn_servers: servers2,
-    openvpn_network: network2,
-    openvpn_mode: staticMode ? "static_key" : "tls",
-    openvpn_login: endpoint.username != null || endpoint.password != null ? "1" : "0",
-    openvpn_username: text5(endpoint.username),
-    openvpn_password: text5(endpoint.password),
-    openvpn_ca: material2(tls, "certificate"),
-    openvpn_cert: material2(tls, "client_certificate"),
-    openvpn_key: material2(tls, "client_key"),
-    openvpn_control_wrap: trimmed(wrap.type),
-    openvpn_control_wrap_key: material2(wrap, "key"),
-    openvpn_key_direction: keyDirectionValue(
-      staticMode ? endpoint.key_direction : wrap.direction
-    ),
-    openvpn_static_key: material2(endpoint, "static_key"),
-    openvpn_static_cipher: trimmed(endpoint.cipher),
-    openvpn_address: list(endpoint.address),
-    openvpn_peer_address: trimmed(endpoint.peer_address),
-    openvpn_peer_address_ipv6: trimmed(endpoint.peer_address_ipv6),
-    openvpn_remote_random: endpoint.remote_random ? "1" : "0",
-    openvpn_server_name: trimmed(tls.server_name),
-    openvpn_server_name_type: trimmed(tls.server_name_type) || "name",
-    openvpn_verify_purpose: verifyPurpose(tls),
-    openvpn_peer_fingerprint: list(tls.peer_fingerprint),
-    openvpn_certificate_profile: trimmed(tls.certificate_profile),
-    openvpn_tls_version_min: trimmed(tls.version_min),
-    openvpn_tls_cipher: trimmed(tls.cipher),
-    openvpn_data_ciphers: list(endpoint.data_ciphers),
-    openvpn_data_ciphers_fallback: trimmed(endpoint.data_ciphers_fallback),
-    openvpn_auth: trimmed(endpoint.auth),
-    openvpn_compression: lzo,
-    openvpn_mtu: trimmed(endpoint.mtu),
-    openvpn_fragment: trimmed(endpoint.fragment),
-    openvpn_mss_fix: endpoint.mss_fix_disabled ? "0" : trimmed(endpoint.mss_fix),
-    openvpn_ping_interval: secondsValue(endpoint.ping_interval),
-    openvpn_ping_restart: endpoint.ping_restart_disabled ? "0" : secondsValue(endpoint.ping_restart),
-    openvpn_renegotiate: endpoint.renegotiate_disabled ? "0" : secondsValue(endpoint.renegotiate_interval),
-    openvpn_preserved: JSON.stringify(preservedFields(endpoint))
-  };
-  settings.openvpn_advanced = advancedInUse(settings) ? "1" : "0";
-  return settings;
-}
-function mergePreserved(endpoint, settings) {
-  let preserved = {};
-  try {
-    preserved = JSON.parse(text5(settings.openvpn_preserved) || "{}");
-  } catch (_error) {
-    preserved = {};
-  }
-  const tls = {
-    ...preserved.tls || {},
-    ...endpoint.tls || {}
-  };
-  const result = { ...preserved, ...endpoint };
-  if (Object.keys(tls).length) result.tls = tls;
-  return result;
-}
-function servers(settings, network2) {
-  return normalizeOptionValues(settings.openvpn_servers).map(parseOpenVPNServer).filter(Boolean).map((entry) => {
-    const result = {
-      server: entry.server,
-      server_port: entry.port
-    };
-    if (entry.network && entry.network !== network2) {
-      result.network = entry.network;
-    }
-    return result;
-  });
-}
-function number2(value) {
-  return /^\d+$/.test(trimmed(value)) ? Number(trimmed(value)) : null;
-}
-function applyAdvanced(endpoint, tls, settings) {
-  if (settings.openvpn_advanced !== "1") return;
-  const tlsMode = settings.openvpn_mode !== "static_key";
-  if (settings.openvpn_remote_random === "1") endpoint.remote_random = true;
-  const mtu = number2(settings.openvpn_mtu);
-  if (mtu) endpoint.mtu = mtu;
-  const fragment = number2(settings.openvpn_fragment);
-  if (fragment && settings.openvpn_network !== "tcp")
-    endpoint.fragment = fragment;
-  const mssFix = number2(settings.openvpn_mss_fix);
-  if (mssFix === 0) endpoint.mss_fix_disabled = true;
-  else if (mssFix) endpoint.mss_fix = mssFix;
-  const ping = number2(settings.openvpn_ping_interval);
-  if (ping) endpoint.ping_interval = `${ping}s`;
-  const restart = number2(settings.openvpn_ping_restart);
-  if (restart === 0) endpoint.ping_restart_disabled = true;
-  else if (restart) endpoint.ping_restart = `${restart}s`;
-  Object.assign(
-    endpoint,
-    COMPRESSIONS[text5(settings.openvpn_compression)] || {}
-  );
-  if (!tlsMode) return;
-  const serverName = trimmed(settings.openvpn_server_name);
-  if (serverName) {
-    tls.server_name = serverName;
-    tls.server_name_type = trimmed(settings.openvpn_server_name_type) || "name";
-  }
-  if (settings.openvpn_verify_purpose === "none")
-    tls.remote_certificate_tls = "none";
-  if (settings.openvpn_verify_purpose === "ns") {
-    tls.remote_certificate_tls = "none";
-    tls.ns_certificate_type = "server";
-  }
-  const fingerprints = normalizeOptionValues(
-    settings.openvpn_peer_fingerprint
-  ).map((value) => value.replace(/:/g, "").toLowerCase());
-  if (fingerprints.length) tls.peer_fingerprint = fingerprints;
-  for (const [key, field2] of [
-    ["certificate_profile", "openvpn_certificate_profile"],
-    ["version_min", "openvpn_tls_version_min"],
-    ["cipher", "openvpn_tls_cipher"]
-  ]) {
-    if (trimmed(settings[field2])) tls[key] = trimmed(settings[field2]);
-  }
-  const ciphers = normalizeOptionValues(settings.openvpn_data_ciphers);
-  if (ciphers.length) endpoint.data_ciphers = ciphers;
-  if (trimmed(settings.openvpn_data_ciphers_fallback)) {
-    endpoint.data_ciphers_fallback = trimmed(
-      settings.openvpn_data_ciphers_fallback
-    );
-  }
-  if (trimmed(settings.openvpn_auth))
-    endpoint.auth = trimmed(settings.openvpn_auth);
-  const renegotiate = number2(settings.openvpn_renegotiate);
-  if (renegotiate === 0) endpoint.renegotiate_disabled = true;
-  else if (renegotiate) endpoint.renegotiate_interval = `${renegotiate}s`;
-}
-function openVPNEndpoint(settings) {
-  const network2 = settings.openvpn_network === "tcp" ? "tcp" : "udp";
-  const endpoint = { type: "openvpn-client", network: network2 };
-  const tls = {};
-  const remotes = servers(settings, network2);
-  if (remotes.length === 1 && !remotes[0].network)
-    Object.assign(endpoint, remotes[0]);
-  else if (remotes.length) endpoint.servers = remotes;
-  if (settings.openvpn_mode === "static_key") {
-    endpoint.mode = "static_key";
-    setMaterial(endpoint, "static_key", settings.openvpn_static_key);
-    const direction = keyDirectionName2(settings.openvpn_key_direction);
-    if (direction) endpoint.key_direction = direction;
-    if (trimmed(settings.openvpn_static_cipher)) {
-      endpoint.cipher = trimmed(settings.openvpn_static_cipher);
-    }
-    const addresses = normalizeOptionValues(settings.openvpn_address);
-    if (addresses.length) endpoint.address = addresses;
-    for (const key of ["peer_address", "peer_address_ipv6"]) {
-      if (trimmed(settings[`openvpn_${key}`])) {
-        endpoint[key] = trimmed(settings[`openvpn_${key}`]);
-      }
-    }
-    applyAdvanced(endpoint, tls, settings);
-    return mergePreserved(endpoint, settings);
-  }
-  if (settings.openvpn_login === "1" || text5(settings.openvpn_username) || text5(settings.openvpn_password)) {
-    endpoint.username = text5(settings.openvpn_username);
-    endpoint.password = text5(settings.openvpn_password);
-  }
-  setMaterial(tls, "certificate", settings.openvpn_ca);
-  setMaterial(tls, "client_certificate", settings.openvpn_cert);
-  setMaterial(tls, "client_key", settings.openvpn_key);
-  const wrapType = trimmed(settings.openvpn_control_wrap);
-  if (wrapType) {
-    const wrap = { type: wrapType };
-    setMaterial(wrap, "key", settings.openvpn_control_wrap_key);
-    const direction = keyDirectionName2(settings.openvpn_key_direction);
-    if (wrapType === "tls_auth" && direction) wrap.direction = direction;
-    tls.control_wrap = wrap;
-  }
-  applyAdvanced(endpoint, tls, settings);
-  endpoint.tls = tls;
-  return mergePreserved(endpoint, settings);
-}
-function validateServerEntry(value) {
-  return parseOpenVPNServer(value) ? true : _("Format: host:port");
-}
-function validateAddress(value) {
-  const address = trimmed(value);
-  return address.includes("/") ? validateSubnet(address) : message.prefixLength();
-}
-function openVPNSettingsComplete(settings) {
-  const servers2 = normalizeOptionValues(settings.openvpn_servers);
-  if (!servers2.length || servers2.some((server2) => validateServerEntry(server2) !== true)) {
-    return false;
-  }
-  if (settings.openvpn_mode === "static_key") {
-    const addresses = normalizeOptionValues(settings.openvpn_address);
-    const family = (test) => addresses.some((address) => test(address.split("/")[0]));
-    return !!trimmed(settings.openvpn_static_key) && addresses.length > 0 && addresses.every((address) => validateAddress(address) === true) && (!family(isIPv4) || !!trimmed(settings.openvpn_peer_address)) && (!family(isIPv6) || !!trimmed(settings.openvpn_peer_address_ipv6));
-  }
-  return (!!trimmed(settings.openvpn_ca) || settings.openvpn_advanced === "1" && normalizeOptionValues(settings.openvpn_peer_fingerprint).length > 0) && !trimmed(settings.openvpn_cert) === !trimmed(settings.openvpn_key) && (settings.openvpn_login !== "1" || !!trimmed(settings.openvpn_username)) && (!trimmed(settings.openvpn_control_wrap) || !!trimmed(settings.openvpn_control_wrap_key));
-}
-function validateOpenVPNSettings(settings) {
-  return openVPNSettingsComplete(settings) ? true : message.fixSettings();
-}
-
-// src/helpers/parseOpenConnectConfig.ts
-var OPENCONNECT_FLAVORS = [
-  "anyconnect",
-  "gp",
-  "fortinet",
-  "pulse",
-  "nc",
-  "f5"
-];
-var OPENCONNECT_REPORTED_OS = [
-  "linux-64",
-  "linux",
-  "win",
-  "mac-intel",
-  "android",
-  "apple-ios"
-];
-var ImportError2 = class extends Error {
-};
-function fail2(message2) {
-  throw new ImportError2(message2);
-}
-function text6(value) {
-  return `${value ?? ""}`.trim();
-}
-function lines2(value) {
-  return value.trim().split(/\r?\n/).map((line) => line.trimEnd());
-}
-function basename2(path) {
-  return path.split(/[\\/]/).pop().toLowerCase();
-}
-function normalizeOpenConnectServer(value) {
-  let rest = text6(value);
-  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(rest);
-  if (scheme) {
-    if (scheme[1].toLowerCase() !== "https") {
-      return { message: _("Only https:// or no scheme") };
-    }
-    rest = rest.slice(scheme[0].length);
-  }
-  if (!rest) return { message: message.required() };
-  if (/[?#]/.test(rest)) {
-    return { message: _("Parameters after ? are not supported") };
-  }
-  if (/\s/.test(rest)) {
-    return { message: _("Spaces are not allowed") };
-  }
-  const slash = rest.indexOf("/");
-  const authority = slash < 0 ? rest : rest.slice(0, slash);
-  const path = slash < 0 ? "" : rest.slice(slash).replace(/\/+$/, "");
-  if (authority.includes("@")) {
-    return { message: _("The username goes in its own field") };
-  }
-  let host = authority;
-  let port2 = "";
-  const hostPort = parseHostPort(authority);
-  if (hostPort) {
-    if (!isValidPort(hostPort.port)) {
-      return { message: message.invalidPort() };
-    }
-    host = hostPort.host;
-    port2 = hostPort.port === "443" ? "" : hostPort.port;
-  } else if (!isValidHost(authority)) {
-    return { message: _("Format: host:port/group") };
-  }
-  const bare = unbracketHost(host);
-  const shown2 = isIPv6(bare) ? `[${bare}]` : bare;
-  return { server: `${shown2}${port2 ? `:${port2}` : ""}${path}` };
-}
-function server(value) {
-  const result = normalizeOpenConnectServer(value);
-  return "server" in result ? result.server : fail2(`${_("Server")}: ${result.message}`);
-}
-var HEX = /^[0-9a-f]+$/i;
-var BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-function normalizeOpenConnectFingerprint(value) {
-  const input = text6(value);
-  const prefixed = /^(pin-sha256|sha256|sha1):(.*)$/i.exec(input);
-  if (prefixed) {
-    const prefix = prefixed[1].toLowerCase();
-    const body = prefixed[2];
-    if (prefix === "pin-sha256") {
-      return BASE64.test(body) && body.length >= 4 && body.length <= 44 ? { fingerprint: `pin-sha256:${body}` } : { message: _("Invalid pin-sha256") };
-    }
-    const size = prefix === "sha256" ? 64 : 40;
-    return HEX.test(body) && body.length >= 4 && body.length <= size ? { fingerprint: `${prefix}:${body.toLowerCase()}` } : { message: _("Invalid %s").format(prefix) };
-  }
-  const hex2 = /^([0-9a-f]{2}:)+[0-9a-f]{2}$/i.test(input) ? input.replace(/:/g, "") : input;
-  if (HEX.test(hex2) && hex2.length === 64) {
-    return { message: _("Use pin-sha256 instead of a certificate SHA-256") };
-  }
-  return HEX.test(hex2) && hex2.length >= 4 && hex2.length <= 40 ? { fingerprint: hex2.toLowerCase() } : { message: _("Format: pin-sha256:\u2026 or a SHA-1") };
-}
-function fingerprint(value) {
-  const result = normalizeOpenConnectFingerprint(value);
-  return "fingerprint" in result ? result.fingerprint : fail2(`${text6(value)}: ${result.message}`);
-}
-var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function base32(bytes) {
-  let result = "";
-  let buffer = 0;
-  let bits = 0;
-  bytes.forEach((byte) => {
-    buffer = buffer << 8 | byte;
-    bits += 8;
-    while (bits >= 5) {
-      result += BASE32_ALPHABET[buffer >>> bits - 5 & 31];
-      bits -= 5;
-    }
-  });
-  if (bits > 0) result += BASE32_ALPHABET[buffer << 5 - bits & 31];
-  return result;
-}
-function isBase32Secret(value) {
-  const body = text6(value).replace(/^base32:/i, "").replace(/[\s=]/g, "");
-  return body !== "" && /^[A-Z2-7]+$/i.test(body);
-}
-function totpSecret(value) {
-  let secret = value.trim();
-  if (/^otpauth:\/\//i.test(secret)) return secret;
-  if (secret.startsWith("<?xml")) {
-    fail2(_("PSKC token files are not supported: use the base32 secret"));
-  }
-  let algorithm = "SHA1";
-  const named = /^(sha1|sha256|sha512):/i.exec(secret);
-  if (named) {
-    algorithm = named[1].toUpperCase();
-    secret = secret.slice(named[0].length);
-  }
-  let encoded;
-  if (/^base32:/i.test(secret)) {
-    encoded = secret.slice(7).replace(/[\s=]/g, "").toUpperCase();
-    if (!/^[A-Z2-7]+$/.test(encoded)) {
-      fail2(_("Token secret: invalid base32"));
-    }
-  } else if (secret.startsWith("0x")) {
-    const hex2 = secret.slice(2);
-    if (!HEX.test(hex2) || hex2.length % 2) {
-      fail2(_("Token secret: invalid hexadecimal"));
-    }
-    encoded = base32(
-      Uint8Array.from(hex2.match(/../g), (pair) => parseInt(pair, 16))
-    );
-  } else {
-    encoded = base32(new TextEncoder().encode(secret));
-  }
-  return algorithm === "SHA1" ? encoded : `otpauth://totp/Forkop?secret=${encoded}&algorithm=${algorithm}`;
-}
-function draft(files) {
-  return {
-    files: Object.fromEntries(
-      Object.entries(files).map(([name, content]) => [basename2(name), content])
-    ),
-    endpoint: { type: "openconnect" },
-    tls: {},
-    skipped: /* @__PURE__ */ new Set(),
-    others: [],
-    host: "",
-    path: "",
-    certificate: "",
-    key: "",
-    tokenMode: "",
-    tokenSecret: "",
-    browser: false
-  };
-}
-function fileContent(state, reference) {
-  if (/^(pkcs11|system):/i.test(reference)) {
-    fail2(_("The key is kept by the system or a token and cannot be exported"));
-  }
-  const name = basename2(reference);
-  if (/\.(p12|pfx)$/i.test(name)) {
-    fail2(
-      _(
-        "%s is PKCS#12: export it as PEM with openssl pkcs12 -in %s -out client.pem -nodes"
-      ).format(name, name)
-    );
-  }
-  const content = state.files[name];
-  if (content == null) {
-    fail2(
-      _("Missing file %s: select it together with the profile").format(name)
-    );
-  }
-  return content.trim();
-}
-function material3(state, reference, kind) {
-  const content = fileContent(state, reference);
-  const check = checkMaterial(kind, content);
-  if (check !== true) fail2(`${basename2(reference)}: ${check}`);
-  return lines2(content);
-}
-function seconds2(value, option2) {
-  return `${whole(value, option2)}s`;
-}
-function whole(value, option2) {
-  if (!/^\d+$/.test(value)) fail2(_("%s: needs a whole number").format(option2));
-  return Number(value);
-}
-function flavor(value) {
-  const name = value.toLowerCase();
-  if (name === "array") {
-    fail2(_("The Array Networks protocol is not supported by sing-box"));
-  }
-  if (!OPENCONNECT_FLAVORS.includes(name)) {
-    fail2(_("Unknown OpenConnect protocol %s").format(value));
-  }
-  return name;
-}
-function formEntry(value) {
-  const match = /^([^:=]+):([^=]+)=(.*)$/.exec(value);
-  if (!match) fail2(_("form-entry: format FORM:NAME=VALUE"));
-  return { form_id: match[1], name: match[2], value: match[3] };
-}
-function pushTo(object, key, value) {
-  object[key] = [...object[key] || [], value];
-}
-var IGNORED_OPTIONS = /* @__PURE__ */ new Set([
-  "authenticate",
-  "background",
-  "cert-expire-warning",
-  "config",
-  "cookie-on-stdin",
-  "cookieonly",
-  "csd-user",
-  "dump-http-traffic",
-  "gnutls-debug",
-  "help",
-  "interface",
-  "non-inter",
-  "passtos",
-  "passwd-on-stdin",
-  "pid-file",
-  "printcookie",
-  "quiet",
-  "reconnect-timeout",
-  "script",
-  "script-tun",
-  "setuid",
-  "syslog",
-  "timestamp",
-  "verbose",
-  "version"
-]);
-var SKIPPED_OPTIONS = /* @__PURE__ */ new Set([
-  "csd-wrapper",
-  "dtls-ciphers",
-  "dtls12-ciphers",
-  "gnutls-priority",
-  "http-auth",
-  "key-password-from-fsid",
-  "libproxy",
-  "no-proxy",
-  "openssl-ciphers",
-  "proxy",
-  "proxy-auth",
-  "resolve",
-  "tcp-keepalive",
-  "xmlconfig"
-]);
-var OPTION_ARGUMENTS = {
-  "allow-insecure-crypto": 0,
-  authenticate: 0,
-  authgroup: 1,
-  background: 0,
-  "base-mtu": 1,
-  cafile: 1,
-  "cert-expire-warning": 1,
-  certificate: 1,
-  compression: 1,
-  config: 1,
-  cookie: 1,
-  "cookie-on-stdin": 0,
-  cookieonly: 0,
-  "csd-user": 1,
-  "csd-wrapper": 1,
-  deflate: 0,
-  "disable-ipv6": 0,
-  "dtls-ciphers": 1,
-  "dtls-local-port": 1,
-  "dtls12-ciphers": 1,
-  "dump-http-traffic": 0,
-  "external-browser": 1,
-  "force-dpd": 1,
-  "force-trojan": 1,
-  "form-entry": 1,
-  "gnutls-debug": 1,
-  "gnutls-priority": 1,
-  help: 0,
-  "http-auth": 1,
-  interface: 1,
-  juniper: 0,
-  "key-password": 1,
-  "key-password-from-fsid": 0,
-  libproxy: 0,
-  "local-hostname": 1,
-  "mca-certificate": 1,
-  "mca-key": 1,
-  "mca-key-password": 1,
-  mtu: 1,
-  "no-cert-check": 0,
-  "no-deflate": 0,
-  "no-dtls": 0,
-  "no-external-auth": 0,
-  "no-http-keepalive": 0,
-  "no-passwd": 0,
-  "no-proxy": 0,
-  "no-system-trust": 0,
-  "no-xmlpost": 0,
-  "non-inter": 0,
-  "openssl-ciphers": 1,
-  os: 1,
-  passtos: 0,
-  "passwd-on-stdin": 0,
-  pfs: 0,
-  "pid-file": 1,
-  printcookie: 0,
-  protocol: 1,
-  proxy: 1,
-  "proxy-auth": 1,
-  "queue-len": 1,
-  quiet: 0,
-  "reconnect-timeout": 1,
-  resolve: 1,
-  script: 1,
-  "script-tun": 0,
-  server: 1,
-  servercert: 1,
-  setuid: 1,
-  sni: 1,
-  sslkey: 1,
-  syslog: 0,
-  "tcp-keepalive": 2,
-  timestamp: 0,
-  "token-mode": 1,
-  "token-secret": 1,
-  user: 1,
-  usergroup: 1,
-  useragent: 1,
-  verbose: 0,
-  version: 0,
-  "version-string": 1,
-  xmlconfig: 1
-};
-var SHORT_OPTIONS = {
-  b: "background",
-  C: "cookie",
-  c: "certificate",
-  D: "no-deflate",
-  d: "deflate",
-  e: "cert-expire-warning",
-  F: "form-entry",
-  g: "usergroup",
-  h: "help",
-  i: "interface",
-  k: "sslkey",
-  l: "syslog",
-  m: "mtu",
-  P: "proxy",
-  p: "key-password",
-  Q: "queue-len",
-  q: "quiet",
-  S: "script-tun",
-  s: "script",
-  U: "setuid",
-  u: "user",
-  V: "version",
-  v: "verbose",
-  x: "xmlconfig"
-};
-var TOKEN_MODES = {
-  rsa: "stoken",
-  totp: "totp",
-  oidc: "oidc"
-};
-function applyOption(state, name, value) {
-  const { endpoint, tls } = state;
-  if (IGNORED_OPTIONS.has(name)) return;
-  if (SKIPPED_OPTIONS.has(name)) {
-    state.skipped.add(name);
-    return;
-  }
-  switch (name) {
-    case "server":
-      state.host = value;
-      return;
-    case "protocol":
-      endpoint.flavor = flavor(value);
-      return;
-    case "juniper":
-      endpoint.flavor = "nc";
-      return;
-    case "user":
-      endpoint.username = value;
-      return;
-    case "authgroup":
-      endpoint.auth_group = value;
-      return;
-    case "usergroup":
-      state.path = value;
-      return;
-    case "cookie":
-      endpoint.cookie = value;
-      return;
-    case "certificate":
-      state.certificate = value;
-      return;
-    case "sslkey":
-      state.key = value;
-      return;
-    case "key-password":
-      tls.client_key_password = value;
-      return;
-    case "cafile":
-      tls.certificate_authority = material3(state, value, "ca");
-      return;
-    case "no-system-trust":
-      tls.system_trust_disabled = true;
-      return;
-    case "servercert":
-      pushTo(tls, "peer_fingerprint", fingerprint(value));
-      return;
-    case "no-cert-check":
-      tls.insecure = true;
-      return;
-    case "sni":
-      tls.server_name = value;
-      return;
-    case "token-mode":
-      if (TOKEN_MODES[value.toLowerCase()]) {
-        state.tokenMode = TOKEN_MODES[value.toLowerCase()];
-      } else if (["hotp", "yubioath"].includes(value.toLowerCase())) {
-        state.skipped.add(`token-mode ${value.toLowerCase()}`);
-      } else {
-        fail2(_("Unknown token mode %s").format(value));
-      }
-      return;
-    case "token-secret":
-      state.tokenSecret = value.startsWith("@") ? fileContent(state, value.slice(1)) : value;
-      return;
-    case "os":
-      if (!OPENCONNECT_REPORTED_OS.includes(value)) {
-        fail2(_("Unknown operating system %s").format(value));
-      }
-      endpoint.reported_os = value;
-      return;
-    case "useragent":
-      endpoint.user_agent = value;
-      return;
-    case "version-string":
-      endpoint.version = value;
-      return;
-    case "local-hostname":
-      endpoint.local_hostname = value;
-      return;
-    case "no-dtls":
-      endpoint.no_udp = true;
-      return;
-    case "dtls-local-port":
-      endpoint.dtls_local_port = whole(value, name);
-      return;
-    case "compression":
-      if (value === "none") endpoint.compression_disabled = true;
-      else if (value === "all") endpoint.compression_mode = "all";
-      else if (value !== "stateless") {
-        fail2(_("Unknown compression mode %s").format(value));
-      }
-      return;
-    case "deflate":
-      endpoint.compression_mode = "all";
-      return;
-    case "no-deflate":
-      endpoint.compression_disabled = true;
-      return;
-    case "disable-ipv6":
-      endpoint.ipv6_disabled = true;
-      return;
-    case "no-http-keepalive":
-      endpoint.http_keepalive_disabled = true;
-      return;
-    case "no-xmlpost":
-      endpoint.xml_post_disabled = true;
-      return;
-    case "no-external-auth":
-      state.browser = false;
-      return;
-    case "external-browser":
-      state.browser = true;
-      return;
-    case "no-passwd":
-      endpoint.password_authentication_disabled = true;
-      return;
-    case "pfs":
-      endpoint.pfs = true;
-      return;
-    case "allow-insecure-crypto":
-      endpoint.allow_insecure_crypto = true;
-      return;
-    case "mtu":
-      endpoint.mtu = whole(value, name);
-      return;
-    case "base-mtu":
-      endpoint.base_mtu = whole(value, name);
-      return;
-    case "force-dpd":
-      endpoint.dpd_interval = seconds2(value, name);
-      return;
-    case "force-trojan":
-      endpoint.trojan_interval = seconds2(value, name);
-      return;
-    case "queue-len":
-      endpoint.queue_length = whole(value, name);
-      return;
-    case "form-entry":
-      pushTo(endpoint, "form_entries", formEntry(value));
-      return;
-    case "mca-certificate":
-      tls.mca_certificate = material3(state, value, "certificate");
-      return;
-    case "mca-key":
-      tls.mca_key = material3(state, value, "passphrase-key");
-      return;
-    case "mca-key-password":
-      tls.mca_key_password = value;
-      return;
-    default:
-      state.skipped.add(name);
-  }
-}
-function shellWords(line) {
-  const words = [];
-  let word = "";
-  let quote = "";
-  let active = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    if (quote) {
-      if (char === quote) quote = "";
-      else if (char === "\\" && quote === '"' && i + 1 < line.length) {
-        i += 1;
-        word += line[i];
-      } else word += char;
-      continue;
-    }
-    if (/\s/.test(char)) {
-      if (active) words.push(word);
-      word = "";
-      active = false;
-      continue;
-    }
-    active = true;
-    if (char === '"' || char === "'") quote = char;
-    else if (char === "\\" && i + 1 < line.length) {
-      i += 1;
-      if (line[i] !== "\n") word += line[i];
-    } else word += char;
-  }
-  if (active) words.push(word);
-  return words;
-}
-var COMMAND_LINE = /(^|\|)\s*(sudo\s+(-\S+\s+)*)?(\S*\/)?openconnect(\s|$)/;
-var SHELL_OPERATORS = /* @__PURE__ */ new Set(["|", "||", "&&", ";", "&"]);
-function readCommandLine(state, input) {
-  const words = shellWords(input.replace(/\\\r?\n/g, " "));
-  const start = words.findIndex((word) => /(^|\/)openconnect$/.test(word));
-  const end = words.findIndex(
-    (word, index) => index > start && SHELL_OPERATORS.has(word)
-  );
-  const args = words.slice(start + 1, end < 0 ? void 0 : end);
-  let positional = false;
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (positional || !arg.startsWith("-") || arg === "-") {
-      state.host = arg;
-      continue;
-    }
-    if (arg === "--") {
-      positional = true;
-      continue;
-    }
-    let name;
-    let value;
-    if (arg.startsWith("--")) {
-      const equals = arg.indexOf("=");
-      name = equals < 0 ? arg.slice(2) : arg.slice(2, equals);
-      value = equals < 0 ? void 0 : arg.slice(equals + 1);
-      if (!(name in OPTION_ARGUMENTS))
-        fail2(_("Unknown option --%s").format(name));
-    } else {
-      name = SHORT_OPTIONS[arg[1]];
-      if (!name) fail2(_("Unknown option %s").format(arg.slice(0, 2)));
-      if (arg.length > 2) value = arg.slice(2);
-    }
-    if (OPTION_ARGUMENTS[name] === 1 && value == null) {
-      if (i + 1 >= args.length) fail2(_("%s: needs a value").format(arg));
-      i += 1;
-      value = args[i];
-    }
-    applyOption(state, name, value ?? "");
-  }
-}
-function configOption(line) {
-  const trimmed3 = line.trim();
-  if (!trimmed3 || trimmed3.startsWith("#")) return null;
-  const match = /^([a-z0-9-]+)(?:[ \t]*=?[ \t]*(.*))?$/.exec(trimmed3);
-  if (!match || !(match[1] in OPTION_ARGUMENTS)) return void 0;
-  return { name: match[1], value: `${match[2] ?? ""}` };
-}
-function readConfigFile(state, input) {
-  input.split(/\r?\n/).forEach((line) => {
-    const option2 = configOption(line);
-    if (option2 === void 0) {
-      fail2(_("Unknown option %s").format(line.trim().split(/[\s=]/)[0]));
-    }
-    if (option2) applyOption(state, option2.name, option2.value);
-  });
-}
-function looksLikeConfigFile(input) {
-  const options = input.split(/\r?\n/).map(configOption).filter((option2) => option2 !== null);
-  return options.length > 0 && options.every((option2) => option2 !== void 0) && options.some(
-    (option2) => [
-      "server",
-      "protocol",
-      "user",
-      "authgroup",
-      "usergroup",
-      "servercert",
-      "cafile",
-      "certificate",
-      "token-mode"
-    ].includes(option2.name)
-  );
-}
-function iniSections(input) {
-  const sections = {};
-  let current = null;
-  input.split(/\r?\n/).forEach((raw) => {
-    var _a;
-    const line = raw.trim();
-    if (!line || line.startsWith("#") || line.startsWith(";")) return;
-    const header = /^\[(.+)\]$/.exec(line);
-    if (header) {
-      current = sections[_a = header[1].trim().toLowerCase()] || (sections[_a] = {});
-      return;
-    }
-    const equals = line.indexOf("=");
-    if (current && equals > 0) {
-      current[line.slice(0, equals).trim()] = line.slice(equals + 1).trim();
-    }
-  });
-  return sections;
-}
-function isYes(value) {
-  return /^(yes|true|1)$/i.test(`${value || ""}`);
-}
-function nmFile(value) {
-  const path = text6(value).replace(/^file:\/\//, "");
-  return path && path !== "(null)" ? path : "";
-}
-var NM_TOKEN_MODES = {
-  totp: "totp",
-  manual: "stoken"
-};
-function readNetworkManager(state, input) {
-  const sections = iniSections(input);
-  const exported = sections.openconnect;
-  const data = exported ? {
-    gateway: exported.Host,
-    cacert: exported.CACert,
-    protocol: exported.Protocol,
-    proxy: exported.Proxy,
-    useragent: exported.UserAgent,
-    csd_wrapper: exported.CSDWrapper,
-    reported_os: exported.ReportedOS,
-    usercert: exported.UserCertificate,
-    userkey: exported.PrivateKey,
-    mcacert: exported.MachineCertificate,
-    mcakey: exported.MachinePrivateKey,
-    disable_udp: exported.DisableUDP,
-    stoken_source: exported.StokenSource,
-    stoken_string: exported.StokenString,
-    pem_passphrase_fsid: exported.FSID
-  } : sections.vpn || {};
-  const secrets = sections["vpn-secrets"] || {};
-  const { endpoint, tls } = state;
-  state.host = text6(data.gateway);
-  if (!state.host) fail2(_("No gateway"));
-  const xml = secrets.xmlconfig ? decodeBase64(secrets.xmlconfig) : null;
-  if (xml && !/[.:/]/.test(state.host)) {
-    const entry = hostEntries(new TextDecoder().decode(xml)).find(
-      (item) => item.name === state.host
-    );
-    if (entry) {
-      state.host = entry.address;
-      state.path = entry.group;
-    }
-  }
-  if (data.protocol) endpoint.flavor = flavor(data.protocol);
-  if (nmFile(data.cacert)) {
-    tls.certificate_authority = material3(state, nmFile(data.cacert), "ca");
-  }
-  state.certificate = nmFile(data.usercert);
-  state.key = nmFile(data.userkey);
-  if (nmFile(data.mcacert)) {
-    tls.mca_certificate = material3(state, nmFile(data.mcacert), "certificate");
-  }
-  if (nmFile(data.mcakey)) {
-    tls.mca_key = material3(state, nmFile(data.mcakey), "passphrase-key");
-  }
-  if (data.useragent) endpoint.user_agent = data.useragent;
-  if (data.reported_os) {
-    if (!OPENCONNECT_REPORTED_OS.includes(data.reported_os)) {
-      fail2(_("Unknown operating system %s").format(data.reported_os));
-    }
-    endpoint.reported_os = data.reported_os;
-  }
-  if (/^\d+$/.test(text6(data.mtu))) endpoint.mtu = Number(data.mtu);
-  if (isYes(data.disable_udp)) endpoint.no_udp = true;
-  if (data.proxy) state.skipped.add("proxy");
-  if (data.csd_wrapper) state.skipped.add("csd_wrapper");
-  if (isYes(data.pem_passphrase_fsid)) state.skipped.add("pem_passphrase_fsid");
-  const source = text6(data.stoken_source);
-  if (NM_TOKEN_MODES[source]) {
-    state.tokenMode = NM_TOKEN_MODES[source];
-    state.tokenSecret = text6(secrets.stoken_string || data.stoken_string);
-  } else if (source && source !== "disabled") {
-    state.skipped.add(`stoken_source ${source}`);
-  }
-  if (secrets.gwcert)
-    pushTo(tls, "peer_fingerprint", fingerprint(secrets.gwcert));
-  if (secrets.key_pass) tls.client_key_password = secrets.key_pass;
-  if (secrets.mca_key_pass) tls.mca_key_password = secrets.mca_key_pass;
-  Object.entries(secrets).forEach(([key, value]) => {
-    const field2 = /^form:([^:]+):(.+)$/.exec(key);
-    if (!field2 || !value) return;
-    const name = field2[2].toLowerCase();
-    if (name === "username") endpoint.username = value;
-    else if (name === "password") endpoint.password = value;
-    else if (name === "group_list") endpoint.auth_group = value;
-    else
-      pushTo(endpoint, "form_entries", {
-        form_id: field2[1],
-        name: field2[2],
-        value
-      });
-  });
-}
-var XML_ENTITIES = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'"
-};
-function xmlText(value) {
-  return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(
-    /&(#x[0-9a-f]+|#\d+|\w+);/gi,
-    (entity, name) => name.startsWith("#x") || name.startsWith("#X") ? String.fromCodePoint(parseInt(name.slice(2), 16)) : name.startsWith("#") ? String.fromCodePoint(Number(name.slice(1))) : XML_ENTITIES[name.toLowerCase()] ?? entity
-  ).trim();
-}
-function xmlElement(body, name) {
-  const match = new RegExp(
-    `<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`
-  ).exec(body);
-  return match ? xmlText(match[1]) : "";
-}
-function hostEntries(xml) {
-  const body = xml.replace(/<!--[\s\S]*?-->/g, "");
-  return Array.from(
-    body.matchAll(
-      /<(?:[\w-]+:)?HostEntry\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HostEntry>/g
-    )
-  ).map((entry) => ({
-    name: xmlElement(entry[1], "HostName"),
-    address: xmlElement(entry[1], "HostAddress"),
-    group: xmlElement(entry[1], "UserGroup"),
-    ipsec: /^ipsec$/i.test(xmlElement(entry[1], "PrimaryProtocol"))
-  }));
-}
-function readAnyConnectProfile(state, input) {
-  const entries = hostEntries(input).filter((entry) => entry.address);
-  const usable = entries.filter((entry) => !entry.ipsec);
-  if (!entries.length) fail2(_("No server"));
-  if (!usable.length) {
-    fail2(
-      _("The profile connects over IPsec, which OpenConnect does not speak")
-    );
-  }
-  const [first, ...rest] = usable;
-  state.host = first.address;
-  state.path = first.group;
-  state.others = rest.map((entry) => entry.name || entry.address);
-  state.endpoint.flavor = "anyconnect";
-}
-function readAnyConnectLink(state, input) {
-  const match = /^anyconnect:(?:\/\/)?(\w+)\/?\??(.*)$/i.exec(input.trim());
-  const action = `${match?.[1] || ""}`.toLowerCase();
-  if (!match || !["create", "connect"].includes(action)) {
-    fail2(
-      _(
-        "Only anyconnect://create and anyconnect://connect links carry a server"
-      )
-    );
-  }
-  const query = new URLSearchParams(match[2]);
-  if (/^ipsec$/i.test(query.get("protocol") || "")) {
-    fail2(_("The link connects over IPsec, which OpenConnect does not speak"));
-  }
-  state.host = text6(query.get("host"));
-  if (!state.host) fail2(_("No host"));
-  state.endpoint.flavor = "anyconnect";
-  const username = text6(query.get("prefill_username"));
-  const password = query.get("prefill_password") ?? "";
-  const group = text6(query.get("prefill_group_list"));
-  if (username) state.endpoint.username = username;
-  if (password) state.endpoint.password = password;
-  if (group) state.endpoint.auth_group = group;
-  if (query.get("prefill_secondary_username")) {
-    state.skipped.add("prefill_secondary_username");
-  }
-}
-var OPENFORTIVPN_IGNORED = /* @__PURE__ */ new Set([
-  "half-internet-routes",
-  "persistent",
-  "pppd-accept-remote",
-  "pppd-call",
-  "pppd-ifname",
-  "pppd-ipparam",
-  "pppd-log",
-  "pppd-no-peerdns",
-  "pppd-plugin",
-  "pppd-use-peerdns",
-  "set-dns",
-  "set-routes",
-  "use-resolvconf",
-  "use-syslog"
-]);
-function readOpenFortiVPN(state, input) {
-  const values = {};
-  input.split(/\r?\n/).forEach((raw) => {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) return;
-    const equals = line.indexOf("=");
-    if (equals > 0) {
-      values[line.slice(0, equals).trim().toLowerCase()] = line.slice(equals + 1).trim();
-    }
-  });
-  const { endpoint, tls } = state;
-  endpoint.flavor = "fortinet";
-  if (!values.host) fail2(_("No host"));
-  state.host = values.port ? `${values.host}:${values.port}` : values.host;
-  if (values.realm) state.path = values.realm;
-  Object.entries(values).forEach(([key, value]) => {
-    if (OPENFORTIVPN_IGNORED.has(key)) return;
-    switch (key) {
-      case "host":
-      case "port":
-      case "realm":
-        return;
-      case "username":
-        endpoint.username = value;
-        return;
-      case "password":
-        endpoint.password = value;
-        return;
-      case "ca-file":
-        tls.certificate_authority = material3(state, value, "ca");
-        return;
-      case "user-cert":
-        state.certificate = value;
-        return;
-      case "user-key":
-        state.key = value;
-        return;
-      case "user-agent":
-        endpoint.user_agent = value;
-        return;
-      case "insecure-ssl":
-        if (isYes(value)) endpoint.allow_insecure_crypto = true;
-        return;
-      case "saml-login":
-        state.browser = true;
-        return;
-      default:
-        state.skipped.add(key);
-    }
-  });
-}
-function readJson(state, input) {
-  let parsed;
-  try {
-    parsed = JSON.parse(input);
-  } catch (_error) {
-    fail2(_("Invalid JSON"));
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.type !== "openconnect") {
-    fail2(_("This JSON is not an openconnect endpoint"));
-  }
-  const endpoint = { ...parsed };
-  delete endpoint.tag;
-  if (endpoint.detour != null) {
-    delete endpoint.detour;
-    state.skipped.add("detour");
-  }
-  state.endpoint = endpoint;
-  state.tls = { ...endpoint.tls || {} };
-  state.host = text6(endpoint.server);
-  state.browser = endpoint.external_auth_disabled !== true;
-}
-function format(input) {
-  const trimmed3 = input.trim();
-  if (/^anyconnect:/i.test(trimmed3)) return "link";
-  if (/^\{[\s\S]*"type"\s*:\s*"openconnect"/.test(trimmed3)) return "json";
-  if (/<(?:[\w-]+:)?(AnyConnectProfile|ServerList)\b/.test(trimmed3)) {
-    return "profile";
-  }
-  if (/^\s*\[openconnect\]\s*$/im.test(trimmed3) || /^\s*service-type\s*=\s*org\.freedesktop\.NetworkManager\.openconnect\s*$/im.test(
-    trimmed3
-  )) {
-    return "networkmanager";
-  }
-  if (COMMAND_LINE.test(trimmed3)) return "command";
-  if (/^\s*host\s*=/im.test(trimmed3)) return "openfortivpn";
-  return looksLikeConfigFile(trimmed3) ? "config" : "";
-}
-function looksLikeOpenConnectConfig(input) {
-  return format(`${input || ""}`) !== "";
-}
-function finishCertificate(state) {
-  if (!state.certificate && !state.key) return;
-  if (!state.certificate) {
-    fail2(_("A client key without its certificate"));
-  }
-  const content = fileContent(state, state.certificate);
-  const both = state.key ? null : splitCertificateAndKey(content);
-  const certificate = both ? both.certificate : content;
-  const key = both ? both.key : state.key ? fileContent(state, state.key) : "";
-  if (!key) {
-    fail2(
-      _("A client certificate without its key: select the key file with it")
-    );
-  }
-  for (const [value, kind] of [
-    [certificate, "certificate"],
-    [key, "passphrase-key"]
-  ]) {
-    const check = checkMaterial(kind, value);
-    if (check !== true) fail2(check);
-  }
-  state.tls.client_certificate = lines2(certificate);
-  state.tls.client_key = lines2(key);
-}
-function finishToken(state) {
-  if (!state.tokenMode) return;
-  if (!state.tokenSecret) {
-    state.skipped.add("token-mode");
-    return;
-  }
-  state.endpoint.token = {
-    mode: state.tokenMode,
-    secret: state.tokenMode === "totp" ? totpSecret(state.tokenSecret) : state.tokenSecret
-  };
-}
-function buildEndpoint2(input, files) {
-  const state = draft(files);
-  const kind = format(input);
-  switch (kind) {
-    case "command":
-      readCommandLine(state, input);
-      break;
-    case "config":
-      readConfigFile(state, input);
-      break;
-    case "networkmanager":
-      readNetworkManager(state, input);
-      break;
-    case "profile":
-      readAnyConnectProfile(state, input);
-      break;
-    case "link":
-      readAnyConnectLink(state, input);
-      break;
-    case "openfortivpn":
-      readOpenFortiVPN(state, input);
-      break;
-    case "json":
-      readJson(state, input);
-      break;
-    default:
-      fail2(_("This is not an OpenConnect configuration"));
-  }
-  if (!state.host) fail2(_("No server"));
-  const { endpoint } = state;
-  const path = state.path.replace(/^\/+/, "");
-  endpoint.server = server(
-    path ? `${state.host.replace(/\/+$/, "")}/${path}` : state.host
-  );
-  endpoint.flavor || (endpoint.flavor = "anyconnect");
-  if (kind !== "json") {
-    finishCertificate(state);
-    finishToken(state);
-  }
-  if (!state.browser) endpoint.external_auth_disabled = true;
-  if (Object.keys(state.tls).length) endpoint.tls = state.tls;
-  return {
-    endpoint,
-    skipped: [...state.skipped].sort(),
-    others: state.others
-  };
-}
-function parseOpenConnectConfig(input, files = {}) {
-  try {
-    return { valid: true, ...buildEndpoint2(`${input || ""}`, files) };
-  } catch (error) {
-    if (error instanceof ImportError2) {
-      return { valid: false, message: error.message };
-    }
-    throw error;
-  }
-}
-
-// src/forkop/tabs/sections/tunnels/openconnect.ts
-var TOKEN_MODES2 = ["totp", "stoken", "oidc"];
-var MANAGED2 = [
-  "type",
-  "tag",
-  "detour",
-  "server",
-  "flavor",
-  "username",
-  "password",
-  "auth_group",
-  "cookie",
-  "token",
-  "reported_os",
-  "user_agent",
-  "version",
-  "local_hostname",
-  "no_udp",
-  "compression_disabled",
-  "compression_mode",
-  "ipv6_disabled",
-  "pfs",
-  "allow_insecure_crypto",
-  "mtu",
-  "base_mtu",
-  "dpd_interval",
-  "external_auth_disabled",
-  "form_entries",
-  "tls"
-];
-var MANAGED_TLS2 = [
-  "insecure",
-  "server_name",
-  "peer_fingerprint",
-  "system_trust_disabled",
-  "certificate_authority",
-  "certificate_authority_path",
-  "client_certificate",
-  "client_certificate_path",
-  "client_key",
-  "client_key_path",
-  "client_key_password"
-];
-var ADVANCED_DEFAULTS2 = {
-  openconnect_insecure: "0",
-  openconnect_server_name: "",
-  openconnect_no_system_trust: "0",
-  openconnect_no_udp: "0",
-  openconnect_reported_os: "",
-  openconnect_user_agent: "",
-  openconnect_version: "",
-  openconnect_local_hostname: "",
-  openconnect_compression: "",
-  openconnect_ipv6_disabled: "0",
-  openconnect_mtu: "",
-  openconnect_base_mtu: "",
-  openconnect_dpd: "",
-  openconnect_insecure_crypto: "0",
-  openconnect_pfs: "0",
-  openconnect_cookie: "",
-  openconnect_form_entries: [],
-  openconnect_browser: "0"
-};
-function text7(value) {
-  return `${value ?? ""}`;
-}
-function trimmed2(value) {
-  return text7(value).trim();
-}
-function list2(value) {
-  return value == null ? [] : Array.isArray(value) ? value.map(text7) : [text7(value)];
-}
-function flag(value) {
-  return value === true ? "1" : "0";
-}
-function material4(object, key) {
-  const content = list2(object[key]).join("\n").trim();
-  return content || trimmed2(object[`${key}_path`]);
-}
-function setMaterial2(object, key, value) {
-  const content = trimmed2(value);
-  if (!content) return;
-  if (isRouterPath(content)) {
-    object[`${key}_path`] = content;
-  } else {
-    object[key] = content.split(/\r?\n/).map((line) => line.trimEnd());
-  }
-}
-function secondsValue2(value) {
-  const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(trimmed2(value));
-  if (!match || !trimmed2(value)) return trimmed2(value);
-  const [, hours = "0", minutes = "0", seconds3 = "0"] = match;
-  return `${Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds3)}`;
-}
-function number3(value) {
-  return /^\d+$/.test(trimmed2(value)) ? Number(trimmed2(value)) : null;
-}
-function isFormEntryLine(entry) {
-  return !!trimmed2(entry.form_id) && !!trimmed2(entry.name) && !entry.submission_key && !entry.promote && !/[:=]/.test(text7(entry.form_id)) && !text7(entry.name).includes("=");
-}
-function parseFormEntry(value) {
-  const match = /^([^:=]+):([^=]+)=(.*)$/.exec(trimmed2(value));
-  return match ? { form_id: match[1].trim(), name: match[2].trim(), value: match[3] } : null;
-}
-function formEntries(endpoint) {
-  return Array.isArray(endpoint.form_entries) ? endpoint.form_entries : [];
-}
-function compressionValue2(endpoint) {
-  if (endpoint.compression_disabled === true) return "off";
-  return endpoint.compression_mode === "all" ? "all" : "";
-}
-function advancedInUse2(settings) {
-  return Object.entries(ADVANCED_DEFAULTS2).some(
-    ([key, empty]) => Array.isArray(empty) ? normalizeOptionValues(settings[key]).length > 0 : trimmed2(settings[key]) !== trimmed2(empty)
-  );
-}
-function preservedFields2(endpoint) {
-  const preserved = {};
-  Object.entries(endpoint).forEach(([key, value]) => {
-    if (!MANAGED2.includes(key)) preserved[key] = value;
-  });
-  const tls = endpoint.tls || {};
-  const preservedTls = {};
-  Object.entries(tls).forEach(([key, value]) => {
-    if (!MANAGED_TLS2.includes(key)) preservedTls[key] = value;
-  });
-  if (Object.keys(preservedTls).length) preserved.tls = preservedTls;
-  const token = endpoint.token;
-  if (token && !TOKEN_MODES2.includes(text7(token.mode))) {
-    preserved.token = token;
-  }
-  const entries = formEntries(endpoint).filter(
-    (entry) => !isFormEntryLine(entry)
-  );
-  if (entries.length) preserved.form_entries = entries;
-  return preserved;
-}
-function openConnectInitialSettings(endpoint) {
-  const tls = endpoint.tls || {};
-  const token = endpoint.token || {};
-  const tokenMode = TOKEN_MODES2.includes(text7(token.mode)) ? text7(token.mode) : "";
-  const settings = {
-    openconnect_server: trimmed2(endpoint.server),
-    openconnect_flavor: trimmed2(endpoint.flavor) || "anyconnect",
-    openconnect_username: text7(endpoint.username),
-    openconnect_password: text7(endpoint.password),
-    openconnect_auth_group: text7(endpoint.auth_group),
-    openconnect_certificate_enabled: material4(tls, "client_certificate") || material4(tls, "client_key") ? "1" : "0",
-    openconnect_cert: material4(tls, "client_certificate"),
-    openconnect_key: material4(tls, "client_key"),
-    openconnect_key_password: text7(tls.client_key_password),
-    openconnect_token_mode: tokenMode,
-    openconnect_token_secret: tokenMode ? text7(token.secret) : "",
-    openconnect_token_pin: tokenMode ? text7(token.pin) : "",
-    openconnect_token_password: tokenMode ? text7(token.password) : "",
-    openconnect_token_device_id: tokenMode ? text7(token.device_id) : "",
-    openconnect_ca: material4(tls, "certificate_authority"),
-    openconnect_fingerprints: list2(tls.peer_fingerprint),
-    openconnect_insecure: flag(tls.insecure),
-    openconnect_server_name: trimmed2(tls.server_name),
-    openconnect_no_system_trust: flag(tls.system_trust_disabled),
-    openconnect_no_udp: flag(endpoint.no_udp),
-    openconnect_reported_os: trimmed2(endpoint.reported_os),
-    openconnect_user_agent: text7(endpoint.user_agent),
-    openconnect_version: trimmed2(endpoint.version),
-    openconnect_local_hostname: trimmed2(endpoint.local_hostname),
-    openconnect_compression: compressionValue2(endpoint),
-    openconnect_ipv6_disabled: flag(endpoint.ipv6_disabled),
-    openconnect_mtu: trimmed2(endpoint.mtu),
-    openconnect_base_mtu: trimmed2(endpoint.base_mtu),
-    openconnect_dpd: secondsValue2(endpoint.dpd_interval),
-    openconnect_insecure_crypto: flag(endpoint.allow_insecure_crypto),
-    openconnect_pfs: flag(endpoint.pfs),
-    openconnect_cookie: text7(endpoint.cookie),
-    openconnect_form_entries: formEntries(endpoint).filter(isFormEntryLine).map(
-      (entry) => `${trimmed2(entry.form_id)}:${trimmed2(entry.name)}=${text7(entry.value)}`
-    ),
-    openconnect_browser: endpoint.external_auth_disabled === true ? "0" : "1",
-    openconnect_preserved: JSON.stringify(preservedFields2(endpoint))
-  };
-  settings.openconnect_advanced = advancedInUse2(settings) ? "1" : "0";
-  return settings;
-}
-function mergePreserved2(endpoint, settings) {
-  let preserved = {};
-  try {
-    preserved = JSON.parse(text7(settings.openconnect_preserved) || "{}");
-  } catch (_error) {
-    preserved = {};
-  }
-  const tls = {
-    ...preserved.tls || {},
-    ...endpoint.tls || {}
-  };
-  const entries = [...formEntries(endpoint), ...formEntries(preserved)];
-  const result = { ...preserved, ...endpoint };
-  if (Object.keys(tls).length) result.tls = tls;
-  if (entries.length) result.form_entries = entries;
-  return result;
-}
-function tokenSecret(mode, value) {
-  const secret = trimmed2(value);
-  return mode === "totp" && !/^otpauth:\/\//i.test(secret) ? secret.replace(/\s+/g, "").toUpperCase().replace(/^BASE32:/, "base32:") : secret;
-}
-function serverValue(value) {
-  const result = normalizeOpenConnectServer(value);
-  return "server" in result ? result.server : trimmed2(value);
-}
-function fingerprintValue(value) {
-  const result = normalizeOpenConnectFingerprint(value);
-  return "fingerprint" in result ? result.fingerprint : value.trim();
-}
-function applyAdvanced2(endpoint, tls, settings) {
-  if (settings.openconnect_advanced !== "1") return;
-  if (settings.openconnect_insecure === "1") tls.insecure = true;
-  if (trimmed2(settings.openconnect_server_name)) {
-    tls.server_name = trimmed2(settings.openconnect_server_name);
-  }
-  if (settings.openconnect_no_system_trust === "1") {
-    tls.system_trust_disabled = true;
-  }
-  if (settings.openconnect_no_udp === "1") endpoint.no_udp = true;
-  for (const [key, field2] of [
-    ["reported_os", "openconnect_reported_os"],
-    ["version", "openconnect_version"],
-    ["local_hostname", "openconnect_local_hostname"]
-  ]) {
-    if (trimmed2(settings[field2])) endpoint[key] = trimmed2(settings[field2]);
-  }
-  if (trimmed2(settings.openconnect_user_agent)) {
-    endpoint.user_agent = text7(settings.openconnect_user_agent);
-  }
-  if (settings.openconnect_compression === "off") {
-    endpoint.compression_disabled = true;
-  } else if (settings.openconnect_compression === "all") {
-    endpoint.compression_mode = "all";
-  }
-  if (settings.openconnect_ipv6_disabled === "1") endpoint.ipv6_disabled = true;
-  const mtu = number3(settings.openconnect_mtu);
-  if (mtu) endpoint.mtu = mtu;
-  const baseMtu = number3(settings.openconnect_base_mtu);
-  if (baseMtu) endpoint.base_mtu = baseMtu;
-  const dpd = number3(settings.openconnect_dpd);
-  if (dpd) endpoint.dpd_interval = `${dpd}s`;
-  if (settings.openconnect_insecure_crypto === "1") {
-    endpoint.allow_insecure_crypto = true;
-  }
-  if (settings.openconnect_pfs === "1") endpoint.pfs = true;
-  if (text7(settings.openconnect_cookie)) {
-    endpoint.cookie = text7(settings.openconnect_cookie).trim();
-  }
-  const entries = normalizeOptionValues(settings.openconnect_form_entries).map(parseFormEntry).filter(Boolean);
-  if (entries.length) endpoint.form_entries = entries;
-  if (settings.openconnect_browser === "1") {
-    delete endpoint.external_auth_disabled;
-  }
-}
-function openConnectEndpoint(settings) {
-  const flavor2 = trimmed2(settings.openconnect_flavor) || "anyconnect";
-  const endpoint = {
-    type: "openconnect",
-    server: serverValue(settings.openconnect_server),
-    flavor: flavor2,
-    external_auth_disabled: true
-  };
-  const tls = {};
-  if (trimmed2(settings.openconnect_username)) {
-    endpoint.username = trimmed2(settings.openconnect_username);
-  }
-  if (text7(settings.openconnect_password)) {
-    endpoint.password = text7(settings.openconnect_password);
-  }
-  if (trimmed2(settings.openconnect_auth_group)) {
-    endpoint.auth_group = trimmed2(settings.openconnect_auth_group);
-  }
-  const mode = trimmed2(settings.openconnect_token_mode);
-  if (TOKEN_MODES2.includes(mode)) {
-    const token = {
-      mode,
-      secret: tokenSecret(mode, settings.openconnect_token_secret)
-    };
-    if (mode === "stoken") {
-      for (const [key, field2] of [
-        ["pin", "openconnect_token_pin"],
-        ["password", "openconnect_token_password"],
-        ["device_id", "openconnect_token_device_id"]
-      ]) {
-        if (trimmed2(settings[field2])) token[key] = trimmed2(settings[field2]);
-      }
-    }
-    endpoint.token = token;
-  }
-  if (settings.openconnect_certificate_enabled === "1") {
-    setMaterial2(tls, "client_certificate", settings.openconnect_cert);
-    setMaterial2(tls, "client_key", settings.openconnect_key);
-    if (text7(settings.openconnect_key_password)) {
-      tls.client_key_password = text7(settings.openconnect_key_password);
-    }
-  }
-  setMaterial2(tls, "certificate_authority", settings.openconnect_ca);
-  const fingerprints = normalizeOptionValues(
-    settings.openconnect_fingerprints
-  ).map(fingerprintValue);
-  if (fingerprints.length) tls.peer_fingerprint = fingerprints;
-  applyAdvanced2(endpoint, tls, settings);
-  if (Object.keys(tls).length) endpoint.tls = tls;
-  return mergePreserved2(endpoint, settings);
-}
-function validateOpenConnectServer(value) {
-  const result = normalizeOpenConnectServer(value);
-  return "server" in result ? true : result.message;
-}
-function validateOpenConnectFingerprint(value) {
-  if (!trimmed2(value)) return true;
-  const result = normalizeOpenConnectFingerprint(value);
-  return "fingerprint" in result ? true : result.message;
-}
-function validateTokenSecret(mode, value) {
-  const secret = trimmed2(value);
-  if (!secret) {
-    return message.required();
-  }
-  if (mode !== "totp") return true;
-  if (/^otpauth:\/\//i.test(secret)) {
-    return /^otpauth:\/\/totp\//i.test(secret) && /[?&]secret=/i.test(secret) ? true : _("Invalid otpauth:// link");
-  }
-  return isBase32Secret(secret) ? true : _("Invalid base32 secret");
-}
-function validateFormEntry(value) {
-  return !trimmed2(value) || parseFormEntry(value) ? true : _("Format: FORM:NAME=VALUE");
-}
-function validateOpenConnectSettings(settings) {
-  const mode = trimmed2(settings.openconnect_token_mode);
-  const certificate = settings.openconnect_certificate_enabled === "1";
-  const advanced = settings.openconnect_advanced === "1";
-  const complete = validateOpenConnectServer(settings.openconnect_server) === true && (!mode || validateTokenSecret(mode, settings.openconnect_token_secret) === true) && (!certificate || !!trimmed2(settings.openconnect_cert) && !!trimmed2(settings.openconnect_key) && (!isEncryptedKey(settings.openconnect_key) || !!text7(settings.openconnect_key_password))) && normalizeOptionValues(settings.openconnect_fingerprints).every(
-    (value) => validateOpenConnectFingerprint(value) === true
-  ) && (!advanced || normalizeOptionValues(settings.openconnect_form_entries).every(
-    (value) => validateFormEntry(value) === true
-  ));
-  if (!complete) {
-    return message.fixSettings();
-  }
-  if (!trimmed2(settings.openconnect_username) && !certificate && mode !== "oidc" && !(advanced && trimmed2(settings.openconnect_cookie)) && !(advanced && settings.openconnect_browser === "1")) {
-    return _("Add a username, a client certificate or a session cookie");
-  }
-  return true;
-}
-
-// src/forkop/tabs/sections/tunnels/model.ts
-function defaultWireGuardPeerSettings() {
-  return {
-    address: "",
-    port: "",
-    public_key: "",
-    pre_shared_key: "",
-    allowed_ips: [],
-    persistent_keepalive_interval: ""
-  };
-}
-function wireGuardPeerSettingsKeys() {
-  return Object.keys(defaultWireGuardPeerSettings());
-}
-var WIREGUARD_PEER_FIELDS = new Set(wireGuardPeerSettingsKeys());
-function tunnelChild(sectionId, tunnelId) {
-  return (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).find(
-    (item) => item[".name"] === `${tunnelId || ""}` && item.section === `${sectionId || ""}`
-  );
-}
-function tunnelPeerIds(tunnelId) {
-  return (uci.sections(FORKOP_UCI_PACKAGE, "tunnel_peer") || []).filter((item) => item.tunnel === `${tunnelId || ""}`).sort((left, right) => {
-    const order = (item) => Number.parseInt(`${item.order || "0"}`, 10) || 0;
-    return order(left) - order(right) || `${left[".name"] || ""}`.localeCompare(`${right[".name"] || ""}`);
-  }).map((item) => item[".name"]).filter(Boolean);
-}
-function tunnelKindLabel(kind, endpointType) {
-  if (kind === "openvpn-client") return "OpenVPN";
-  if (kind === "openconnect") return "OpenConnect";
-  return kind === "amneziawg" ? "AmneziaWG" : kind === "warp" ? "WARP" : kind === "tailscale" ? "Tailscale" : kind === "json" ? endpointType || _("JSON endpoint") : "WireGuard";
-}
-function removeTunnelPeers(tunnelId) {
-  removeChildItemsOf(tunnelId, "tunnel_peer", "tunnel");
-}
-function tunnelDisplayName(sectionId, tunnelId) {
-  const child = tunnelChild(sectionId, tunnelId);
-  const kind = `${child?.kind || "wireguard"}`.toLowerCase();
-  if (kind === "json") {
-    return outboundJsonDisplayTag(child?.endpoint_json || "");
-  }
-  return `${child?.name || ""}`.trim();
-}
-function tunnelListItemLabel(sectionId, tunnelId) {
-  const child = tunnelChild(sectionId, tunnelId);
-  const kind = `${child?.kind || "wireguard"}`.toLowerCase();
-  let endpointType = "";
-  if (kind === "json") {
-    endpointType = parseOutboundJsonObject(child?.endpoint_json)?.type || "";
-  }
-  const label = tunnelDisplayName(sectionId, tunnelId) || tunnelKindLabel(kind, `${endpointType}`.toLowerCase());
-  const feature = tunnelCoreFeature(kind, child?.endpoint_json);
-  return textE(
-    "span",
-    { class: "fkp-dynlist-label" },
-    feature && !coreHas(feature) ? `${label} (${missingCoreFeatureNote(feature)})` : label
-  );
-}
-var CASCADE_TUNNEL_KINDS = [
-  "wireguard",
-  "amneziawg",
-  "warp",
-  "openvpn-client",
-  "openconnect"
-];
-var SERVER_DNS_TUNNEL_KINDS = [
-  "openconnect",
-  "openvpn-client",
-  "tailscale"
-];
-var NATIVE_ENDPOINT_KINDS = ["openvpn-client", "openconnect"];
-var STORED_KINDS = [
-  "openvpn-client",
-  "openconnect",
-  "json",
-  "warp",
-  "amneziawg",
-  "tailscale"
-];
-function tunnelInitialSettings(value, sectionId) {
-  const tunnel = tunnelChild(sectionId, `${value || ""}`) || {};
-  const endpoint = ["json", ...NATIVE_ENDPOINT_KINDS].includes(`${tunnel.kind || ""}`) ? parseOutboundJsonObject(tunnel.endpoint_json) || {} : {};
-  const kind = STORED_KINDS.includes(`${tunnel.kind || ""}`) ? `${tunnel.kind}` : "wireguard";
-  const amneziaEnabled = (kind === "wireguard" || kind === "warp") && ONE_SIDED_AMNEZIA_KEYS.some(
-    (key) => setsAmneziaParameter(key, tunnel[`amnezia_${key}`])
-  );
-  const tailscaleDetour = `${tunnel.tailscale_detour_section || ""}`.trim();
-  const settings = {
-    ...kind === "openvpn-client" ? openVPNInitialSettings(endpoint) : {},
-    ...kind === "openconnect" ? openConnectInitialSettings(endpoint) : {},
-    name: kind === "json" ? `${endpoint.tag || ""}` : `${tunnel.name || ""}`,
-    tunnel_type: kind,
-    amnezia_enabled: amneziaEnabled ? "1" : "0",
-    address: normalizeOptionValues(tunnel.address),
-    private_key: `${tunnel.private_key || ""}`,
-    listen_port: tunnel.listen_port ? `${tunnel.listen_port}` : "",
-    mtu: tunnel.mtu ? `${tunnel.mtu}` : "",
-    peer_ids: tunnelPeerIds(`${value || ""}`),
-    warp_keepalive: tunnel.warp_keepalive ? `${tunnel.warp_keepalive}` : "",
-    warp_address: `${tunnel.warp_address || ""}`,
-    warp_port: `${tunnel.warp_port || ""}`,
-    warp_profile_id: `${tunnel.warp_profile_id || ""}`,
-    warp_auth_token: `${tunnel.warp_profile_auth_token || ""}`,
-    warp_private_key: `${tunnel.warp_profile_private_key || ""}`,
-    warp_license_key: `${tunnel.warp_profile_license_key || ""}`,
-    tailscale_auth_key: `${tunnel.tailscale_auth_key || ""}`,
-    tailscale_hostname: `${tunnel.tailscale_hostname || ""}`,
-    tailscale_control_url: `${tunnel.tailscale_control_url || TAILSCALE_CONTROL_URL}`,
-    tailscale_accept_routes: tunnel.tailscale_accept_routes === "0" ? "0" : "1",
-    tailscale_exit_node: `${tunnel.tailscale_exit_node || ""}`,
-    accept_server_dns: tunnel.accept_server_dns === "0" ? "0" : "1",
-    tailscale_detour_enabled: tailscaleDetour ? "1" : "0",
-    tailscale_detour_section: tailscaleDetourSectionValue(
-      tailscaleDetour,
-      sectionId
-    ),
-    detour_section: `${tunnel.detour_section || ""}`,
-    endpoint_json: kind === "json" ? `${tunnel.endpoint_json || ""}` : ""
-  };
-  AMNEZIA_KEYS.forEach((key) => {
-    settings[`amnezia_${key}`] = tunnel[`amnezia_${key}`] != null ? `${tunnel[`amnezia_${key}`]}` : "";
-  });
-  return settings;
-}
-function tunnelSettingsKeys() {
-  return [
-    "name",
-    "kind",
-    "address",
-    "private_key",
-    "listen_port",
-    "mtu",
-    "warp_keepalive",
-    "warp_address",
-    "warp_port",
-    "warp_profile_id",
-    "warp_profile_auth_token",
-    "warp_profile_private_key",
-    "warp_profile_license_key",
-    "tailscale_auth_key",
-    "tailscale_hostname",
-    "tailscale_control_url",
-    "tailscale_accept_routes",
-    "tailscale_exit_node",
-    "tailscale_detour_section",
-    "accept_server_dns",
-    "detour_section",
-    "endpoint_json",
-    ...AMNEZIA_KEYS.map((key) => `amnezia_${key}`)
-  ];
-}
-function setsAmneziaParameter(key, value) {
-  const text8 = `${value ?? ""}`.trim();
-  return amneziaParameter(key)?.kind === "flag" ? text8 === "1" : text8 !== "";
-}
-function oneSidedAmneziaEnabled(kind, settings) {
-  return (kind === "wireguard" || kind === "warp") && `${settings.amnezia_enabled || ""}` === "1";
-}
-function dialogValue(map, option2) {
-  return `${option2.formvalue("settings") ?? map.data.get(map.config, "settings", option2.option) ?? ""}`.trim();
-}
-function hasOneSidedAmneziaValues(map, amneziaOptions) {
-  return ONE_SIDED_AMNEZIA_KEYS.some(
-    (key) => !!amneziaOptions[key] && setsAmneziaParameter(key, dialogValue(map, amneziaOptions[key]))
-  );
-}
-function fillGeneratedOneSidedAmnezia(map, amneziaOptions) {
-  const generated = generateAmneziaParameters();
-  ONE_SIDED_AMNEZIA_KEYS.forEach((key) => {
-    if (amneziaOptions[key]) {
-      setModalOptionValue(map, amneziaOptions[key], generated[key]);
-    }
-  });
-}
-function tunnelStorageSettings(settings) {
-  const kind = `${settings.tunnel_type || "wireguard"}`;
-  const storedAmneziaFields = kind === "amneziawg" ? AMNEZIA_KEYS : oneSidedAmneziaEnabled(kind, settings) ? ONE_SIDED_AMNEZIA_KEYS : [];
-  const result = {
-    kind,
-    name: kind === "json" ? "" : `${settings.name || ""}`.trim(),
-    address: normalizeOptionValues(settings.address),
-    private_key: `${settings.private_key || ""}`.trim(),
-    listen_port: `${settings.listen_port || ""}`.trim(),
-    mtu: `${settings.mtu || ""}`.trim(),
-    warp_keepalive: `${settings.warp_keepalive || ""}`.trim(),
-    warp_address: `${settings.warp_address || ""}`.trim(),
-    warp_port: `${settings.warp_port || ""}`.trim(),
-    warp_profile_id: `${settings.warp_profile_id || ""}`.trim(),
-    warp_profile_auth_token: `${settings.warp_auth_token || ""}`.trim(),
-    warp_profile_private_key: `${settings.warp_private_key || ""}`.trim(),
-    warp_profile_license_key: `${settings.warp_license_key || ""}`.trim(),
-    tailscale_auth_key: `${settings.tailscale_auth_key || ""}`.trim(),
-    tailscale_hostname: `${settings.tailscale_hostname || ""}`.trim(),
-    tailscale_control_url: `${settings.tailscale_control_url || ""}`.trim(),
-    // These two have defaults, so they need the kind gate or a WireGuard tunnel stores options it
-    // never showed.
-    tailscale_accept_routes: kind === "tailscale" ? `${settings.tailscale_accept_routes || "1"}` : "",
-    accept_server_dns: SERVER_DNS_TUNNEL_KINDS.includes(kind) ? `${settings.accept_server_dns || "1"}` : "",
-    tailscale_exit_node: `${settings.tailscale_exit_node || ""}`.trim(),
-    tailscale_detour_section: `${settings.tailscale_detour_enabled || ""}` === "1" ? `${settings.tailscale_detour_section || ""}`.trim() : "",
-    // The dialog drops the section with its switch, so a section still held means the switch is on.
-    detour_section: CASCADE_TUNNEL_KINDS.includes(kind) ? `${settings.detour_section || ""}`.trim() : "",
-    endpoint_json: NATIVE_ENDPOINT_KINDS.includes(kind) ? JSON.stringify(tunnelEndpointFromSettings(settings)) : kind === "json" ? `${settings.endpoint_json || ""}`.trim() : ""
-  };
-  AMNEZIA_KEYS.forEach((key) => {
-    result[`amnezia_${key}`] = storedAmneziaFields.includes(key) ? `${settings[`amnezia_${key}`] || ""}`.trim() : "";
-  });
-  return result;
-}
-function createTunnelItem(sectionId, tunnelId, settings) {
-  const itemId = isExistingChildItem(sectionId, tunnelId, "tunnel", "section") ? tunnelId : uci.add(FORKOP_UCI_PACKAGE, "tunnel", tunnelId) || tunnelId;
-  if (uci.get(FORKOP_UCI_PACKAGE, itemId, "section") !== sectionId) {
-    uci.set(FORKOP_UCI_PACKAGE, itemId, "section", sectionId);
-  }
-  const target2 = {};
-  tunnelSettingsKeys().forEach((key) => {
-    target2[key] = Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : "";
-  });
-  applyChildItemSettings(itemId, target2);
-  return itemId;
-}
-function materializeTunnelPeers(tunnelId, values, option2) {
-  const store2 = childPendingSettingsStore(option2, tunnelId);
-  const { itemIds } = materializeChildItems(
-    tunnelId,
-    {
-      typeName: "tunnel_peer",
-      ownerOption: "tunnel",
-      createId: (value) => `${value || ""}`.trim(),
-      stagedSettings: (value) => store2[`${value || ""}`] || null
-    },
-    values
-  );
-  itemIds.forEach((itemId, index) => {
-    uci.set(FORKOP_UCI_PACKAGE, itemId, "order", `${index}`);
-  });
-  cleanupRemovedChildItems(tunnelId, "tunnel_peer", itemIds, "tunnel");
-  clearChildPendingSettings(option2, tunnelId);
-  return itemIds;
-}
-function tunnelPeerFromChild(peerId) {
-  const peer = (uci.sections(FORKOP_UCI_PACKAGE, "tunnel_peer") || []).find(
-    (item) => item[".name"] === `${peerId || ""}`
-  );
-  if (!peer) {
-    return null;
-  }
-  const result = {
-    address: `${peer.address || ""}`.trim(),
-    port: Number(peer.port),
-    public_key: `${peer.public_key || ""}`.trim(),
-    allowed_ips: normalizeOptionValues(peer.allowed_ips)
-  };
-  if (`${peer.pre_shared_key || ""}`.trim()) {
-    result.pre_shared_key = `${peer.pre_shared_key}`.trim();
-  }
-  if (`${peer.persistent_keepalive_interval || ""}`.trim()) {
-    const value = `${peer.persistent_keepalive_interval}`.trim();
-    result.persistent_keepalive_interval = value.includes("-") ? value : Number(value);
-  }
-  return result;
-}
-function tunnelPeerForValue(tunnelId, value, option2) {
-  const peerValue = `${value || ""}`;
-  const saved = tunnelPeerFromChild(peerValue);
-  if (saved) {
-    return saved;
-  }
-  const staged = option2?.pendingChildSettings?.[tunnelId]?.[peerValue];
-  return staged ? wireGuardPeerFromSettings(staged) : null;
-}
-function tunnelEndpointFromSettings(settings, tunnelId, peerOption) {
-  const kind = `${settings.tunnel_type || ""}`;
-  if (kind === "openvpn-client") return openVPNEndpoint(settings);
-  if (kind === "openconnect") return openConnectEndpoint(settings);
-  if (kind === "json") {
-    return parseOutboundJsonObject(settings.endpoint_json);
-  }
-  if (kind === "tailscale") {
-    const endpoint2 = {
-      type: "tailscale",
-      auth_key: `${settings.tailscale_auth_key || ""}`.trim(),
-      hostname: `${settings.tailscale_hostname || ""}`.trim(),
-      control_url: `${settings.tailscale_control_url || TAILSCALE_CONTROL_URL}`.trim(),
-      accept_routes: `${settings.tailscale_accept_routes || ""}` === "1"
-    };
-    const exitNode = `${settings.tailscale_exit_node || ""}`.trim();
-    if (exitNode) {
-      endpoint2.exit_node = exitNode;
-      endpoint2.exit_node_allow_lan_access = true;
-    }
-    if (`${settings.tailscale_detour_enabled || ""}` === "1") {
-      const detour = tailscaleDetourTag(
-        `${settings.tailscale_detour_section || ""}`
-      );
-      if (detour) {
-        endpoint2.detour = detour;
-      }
-    }
-    return endpoint2;
-  }
-  if (kind === "warp") {
-    const endpoint2 = { type: "warp" };
-    if (`${settings.warp_address || ""}`.trim())
-      endpoint2.address = `${settings.warp_address}`.trim();
-    if (`${settings.warp_port || ""}`.trim())
-      endpoint2.port = Number(settings.warp_port);
-    if (`${settings.warp_keepalive || ""}`.trim()) {
-      const value = `${settings.warp_keepalive}`.trim();
-      endpoint2.persistent_keepalive_interval = value.includes("-") ? value : Number(value);
-    }
-    const profile = {};
-    if (`${settings.warp_profile_id || ""}`.trim()) {
-      profile.id = `${settings.warp_profile_id}`.trim();
-    }
-    if (`${settings.warp_auth_token || ""}`.trim()) {
-      profile.auth_token = `${settings.warp_auth_token}`.trim();
-    }
-    if (`${settings.warp_private_key || ""}`.trim()) {
-      profile.private_key = `${settings.warp_private_key}`.trim();
-    }
-    if (`${settings.warp_license_key || ""}`.trim()) {
-      profile.license_key = `${settings.warp_license_key}`.trim();
-    }
-    if (Object.keys(profile).length > 0) {
-      endpoint2.profile = profile;
-    }
-    if (oneSidedAmneziaEnabled(kind, settings)) {
-      const amnezia = tunnelAmneziaSettings(settings, ONE_SIDED_AMNEZIA_KEYS);
-      if (Object.keys(amnezia).length > 0) {
-        endpoint2.amnezia = amnezia;
-      }
-    }
-    return endpoint2;
-  }
-  const peers = L.toArray(settings.peer_ids).map(
-    (value) => tunnelPeerForValue(`${tunnelId ?? ""}`, value, peerOption)
-  ).filter(Boolean);
-  if (peers.length !== L.toArray(settings.peer_ids).filter(Boolean).length)
-    return null;
-  const endpoint = {
-    type: kind,
-    address: normalizeOptionValues(settings.address),
-    private_key: `${settings.private_key || ""}`.trim(),
-    peers
-  };
-  if (`${settings.listen_port || ""}`.trim()) {
-    endpoint.listen_port = Number(settings.listen_port);
-  }
-  if (`${settings.mtu || ""}`.trim()) {
-    endpoint.mtu = Number(settings.mtu);
-  }
-  if (kind === "amneziawg") {
-    endpoint.amnezia = tunnelAmneziaSettings(settings);
-  } else if (oneSidedAmneziaEnabled(kind, settings)) {
-    const amnezia = tunnelAmneziaSettings(settings, ONE_SIDED_AMNEZIA_KEYS);
-    if (Object.keys(amnezia).length > 0) {
-      endpoint.amnezia = amnezia;
-    }
-  }
-  return endpoint;
-}
-function tunnelAmneziaSettings(settings, fields = AMNEZIA_KEYS) {
-  const amnezia = {};
-  fields.forEach((key) => {
-    const value = `${settings[`amnezia_${key}`] || ""}`.trim();
-    if (!value) return;
-    amnezia[key] = amneziaJsonValue(key, value);
-  });
-  return amnezia;
-}
-function wireGuardPeerFromSettings(settings) {
-  const peer = {
-    address: `${settings.address || ""}`.trim(),
-    port: Number(settings.port),
-    public_key: `${settings.public_key || ""}`.trim(),
-    allowed_ips: normalizeOptionValues(settings.allowed_ips)
-  };
-  if (`${settings.pre_shared_key || ""}`.trim()) {
-    peer.pre_shared_key = `${settings.pre_shared_key}`.trim();
-  }
-  if (`${settings.persistent_keepalive_interval || ""}`.trim()) {
-    const value = `${settings.persistent_keepalive_interval}`.trim();
-    peer.persistent_keepalive_interval = value.includes("-") ? value : Number(value);
-  }
-  return peer;
-}
-function wireGuardPeerListItemLabel(tunnelId, value, option2) {
-  const peer = tunnelPeerForValue(tunnelId, value, option2);
-  return textE(
-    "span",
-    { class: "fkp-dynlist-label" },
-    wireGuardPeerDisplayNameFromObject(peer)
-  );
-}
-function applyImportedTunnelEndpoint(map, fields, endpoint) {
-  const importedAmnezia = endpoint.amnezia || {};
-  const amneziaKeys = Object.keys(importedAmnezia);
-  const twoSided = amneziaKeys.some(
-    (key) => !ONE_SIDED_AMNEZIA_KEYS.includes(key)
-  );
-  setModalOptionValue(map, fields.type, twoSided ? "amneziawg" : "wireguard");
-  setModalOptionValue(
-    map,
-    fields.amneziaEnabled,
-    !twoSided && amneziaKeys.length > 0 ? "1" : "0"
-  );
-  setModalOptionValue(map, fields.address, endpoint.address || []);
-  setModalOptionValue(map, fields.privateKey, endpoint.private_key || "");
-  setModalOptionValue(map, fields.listenPort, endpoint.listen_port || "");
-  setModalOptionValue(map, fields.mtu, endpoint.mtu || "");
-  const peerStore = childPendingSettingsStore(fields.peers, fields.tunnelId);
-  const peerIds = (endpoint.peers || []).map(
-    (peer) => {
-      const id = nextSectionId("tunnel_peer");
-      peerStore[id] = {
-        address: `${peer.address || ""}`.trim(),
-        port: peer.port != null ? `${peer.port}` : "",
-        public_key: `${peer.public_key || ""}`.trim(),
-        pre_shared_key: `${peer.pre_shared_key || ""}`.trim(),
-        allowed_ips: normalizeOptionValues(peer.allowed_ips),
-        persistent_keepalive_interval: peer.persistent_keepalive_interval != null ? `${peer.persistent_keepalive_interval}` : ""
-      };
-      return id;
-    }
-  );
-  setModalOptionValue(map, fields.peers, peerIds);
-  AMNEZIA_KEYS.forEach((key) => {
-    setModalOptionValue(
-      map,
-      fields.amnezia[key],
-      typeof importedAmnezia[key] === "boolean" ? importedAmnezia[key] ? "1" : "0" : `${importedAmnezia[key] ?? ""}`
-    );
-  });
-  map.checkDepends();
-}
-function wireGuardPeerDisplayNameFromObject(peer) {
-  if (!peer) {
-    return _("WireGuard peer");
-  }
-  const address = `${peer.address || ""}`.trim();
-  const port2 = Number(peer.port);
-  return address && Number.isInteger(port2) ? `${address}:${port2}` : address || _("WireGuard peer");
-}
-
-// src/forkop/tabs/sections/outboundNames.ts
-var providerServerNames = null;
-var providerServerNamesAt = 0;
-var providerServerNamesInflight = null;
-var PROVIDER_SERVER_NAMES_RETRY_MS = 5e3;
-function forgetOutboundNameChoices() {
-  providerServerNames = null;
-  providerServerNamesAt = 0;
-}
-var outboundNameSourceOptions = /* @__PURE__ */ new Map();
-var liveChoiceRefreshers = /* @__PURE__ */ new Map();
-function providerServerNameMap(value) {
-  const result = /* @__PURE__ */ new Map();
-  Object.entries(plainObject(plainObject(value).providers)).forEach(
-    ([providerTag, provider]) => {
-      const { proxies, filterCandidates } = plainObject(provider);
-      const runtimePrefix = `${providerTag}/`;
-      const names = [];
-      (Array.isArray(proxies) ? proxies : []).forEach((proxy) => {
-        proxy = plainObject(proxy);
-        const type = `${proxy.type || ""}`.toLowerCase();
-        if (["selector", "urltest", "fallback"].includes(type)) {
-          return;
-        }
-        let name = `${proxy.name || ""}`.trim();
-        if (name.startsWith(runtimePrefix)) {
-          name = name.slice(runtimePrefix.length);
-        }
-        if (name) {
-          names.push(name);
-        }
-      });
-      result.set(providerTag, {
-        imported: names,
-        filterCandidates: (Array.isArray(filterCandidates) ? filterCandidates : []).map((name) => `${name || ""}`.trim()).filter(Boolean)
-      });
-    }
-  );
-  return result;
-}
-function loadProviderServerNames() {
-  if (providerServerNamesInflight) {
-    return providerServerNamesInflight;
-  }
-  providerServerNamesInflight = getClashApiProxyProviders().then(
-    (response) => response.success ? providerServerNameMap(response.data) : /* @__PURE__ */ new Map()
-  ).catch(() => /* @__PURE__ */ new Map()).then((names) => {
-    providerServerNames = names;
-    providerServerNamesAt = Date.now();
-    refreshAllLiveChoiceWidgets();
-  }).finally(() => {
-    providerServerNamesInflight = null;
-  });
-  return providerServerNamesInflight;
-}
-function subscriptionProviderTag(section_id, itemId) {
-  const loaded = uci.state.values[FORKOP_UCI_PACKAGE] || {};
-  if (!loaded[itemId] || !isExistingChildItem(section_id, itemId, "subscription_url")) {
-    return "";
-  }
-  const tag = `${loaded[itemId].tag || ""}`.trim();
-  const label = `${loaded[section_id]?.label || section_id}`.trim();
-  return tag ? `${label}/${tag}` : "";
-}
-function subscriptionServerNames(section_id, itemIds, kind) {
-  const providerTags = itemIds.map((itemId) => subscriptionProviderTag(section_id, itemId)).filter(Boolean);
-  if (providerTags.some((tag) => !providerServerNames?.get(tag)?.[kind].length) && Date.now() - providerServerNamesAt >= PROVIDER_SERVER_NAMES_RETRY_MS) {
-    void loadProviderServerNames();
-  }
-  return providerTags.flatMap(
-    (tag) => providerServerNames?.get(tag)?.[kind] || []
-  );
-}
-function configureLiveDynamicListChoices(option2, getChoices, getRefreshSectionId = (section_id) => section_id) {
-  option2.renderWidget = function(section_id, _option_index, cfgvalue) {
-    const refreshSectionId = `${getRefreshSectionId(section_id) || section_id}`.trim();
-    const values = L.toArray(cfgvalue != null ? cfgvalue : this.default);
-    const choices = getChoices(section_id);
-    const labels = {};
-    choices.forEach((choice) => {
-      labels[choice.value] = choice.label;
-    });
-    refreshOptionChoices(this, choices);
-    let choiceSignature = JSON.stringify(
-      choices.map((choice) => [choice.value, choice.label])
-    );
-    const widget = new ui.DynamicList(values, labels, {
-      id: this.cbid(section_id),
-      sort: this.keylist,
-      allowduplicates: this.allowduplicates,
-      optional: this.optional || this.rmempty,
-      datatype: this.datatype,
-      placeholder: this.placeholder,
-      validate: L.bind(this.validate, this, section_id),
-      disabled: this.readonly != null ? this.readonly : this.map.readonly
-    });
-    const node = widget.render();
-    const refreshChoices = () => {
-      if (!node.isConnected) {
-        return false;
-      }
-      const currentChoices = getChoices(section_id);
-      const currentLabels = {};
-      currentChoices.forEach((choice) => {
-        currentLabels[choice.value] = choice.label;
-      });
-      const currentSignature = JSON.stringify(
-        currentChoices.map((choice) => [choice.value, choice.label])
-      );
-      if (currentSignature === choiceSignature) {
-        return;
-      }
-      choiceSignature = currentSignature;
-      refreshOptionChoices(this, currentChoices);
-      widget.choices = currentLabels;
-      widget.clearChoices();
-      widget.addChoices(
-        currentChoices.map((choice) => choice.value),
-        currentLabels
-      );
-      return true;
-    };
-    const refreshBeforeOpening = (event) => {
-      if (event.target && event.target.closest(".add-item")) {
-        refreshChoices();
-      }
-    };
-    node.addEventListener("mousedown", refreshBeforeOpening, true);
-    node.addEventListener("focusin", refreshBeforeOpening, true);
-    if (!liveChoiceRefreshers.has(refreshSectionId)) {
-      liveChoiceRefreshers.set(refreshSectionId, /* @__PURE__ */ new Set());
-    }
-    liveChoiceRefreshers.get(refreshSectionId).add(refreshChoices);
-    return node;
-  };
-}
-function outboundNameChoiceItems(names) {
-  return Array.from(
-    new Set(names.map((name) => `${name || ""}`.trim()).filter(Boolean)),
-    (value) => ({ value, label: value })
-  );
-}
-function currentOutboundNameChoices(section_id) {
-  return outboundNameChoiceItems([
-    ...currentDraftOutboundNames(section_id),
-    ...subscriptionServerNames(
-      section_id,
-      currentSourceOptionValues(section_id, "subscription_url"),
-      "imported"
-    )
-  ]);
-}
-function currentSubscriptionOutboundNameChoices(section_id, itemId) {
-  return outboundNameChoiceItems(
-    subscriptionServerNames(section_id, [itemId], "filterCandidates")
-  );
-}
-function currentSourceOptionValues(section_id, optionName) {
-  const liveValues = currentLiveDynamicListValues(section_id, optionName);
-  if (liveValues != null) {
-    return liveValues;
-  }
-  const option2 = outboundNameSourceOptions.get(optionName);
-  if (option2 && typeof option2.formvalue === "function") {
-    try {
-      const value = option2.formvalue(section_id);
-      if (value != null) {
-        return normalizeDynamicListItems(value);
-      }
-    } catch (_error) {
-    }
-  }
-  return option2?.childType ? getChildItemIds(section_id, option2.childType) : getConfigListValues(section_id, optionName);
-}
-function currentLiveDynamicListValues(section_id, optionName) {
-  if (typeof document === "undefined") {
-    return null;
-  }
-  const option2 = outboundNameSourceOptions.get(optionName);
-  const trackedWidget = option2?.liveDynamicListNodes?.get(section_id);
-  let widget;
-  if (trackedWidget) {
-    if (trackedWidget.isConnected === false) {
-      return null;
-    }
-    widget = trackedWidget;
-  } else {
-    widget = document.getElementById(
-      `cbid.${FORKOP_UCI_PACKAGE}.${section_id}.${optionName}`
-    );
-  }
-  if (!widget) {
-    return null;
-  }
-  const values = Array.from(
-    widget.querySelectorAll('.item > input[type="hidden"]')
-  ).map((input) => `${input.value || ""}`.trim()).filter(Boolean);
-  const pendingInput = widget.querySelector(
-    '.add-item > input[type="text"]'
-  );
-  const pendingValue = `${pendingInput && pendingInput.value || ""}`.trim();
-  if (pendingValue && !pendingInput.classList.contains("cbi-input-invalid") && !values.includes(pendingValue)) {
-    values.push(pendingValue);
-  }
-  return values;
-}
-var GROUP_OUTBOUND_TYPES = [
-  "selector",
-  "urltest",
-  "fallback",
-  "dns",
-  "block"
-];
-function currentGroupNames(section_id, optionName, typeName) {
-  const listOption = outboundNameSourceOptions.get(optionName);
-  const store2 = listOption ? childPendingSettingsStore(listOption, section_id) : {};
-  return currentSourceOptionValues(section_id, optionName).map((value) => {
-    const itemValue = `${value || ""}`.trim();
-    return itemValue ? `${store2[itemValue]?.name || childItemInputValue(section_id, itemValue, typeName, "name") || itemValue}`.trim() : "";
-  }).filter(Boolean);
-}
-function sectionChildNames(section_id) {
-  const result = [];
-  const add = (kind, name, member = true, value = "") => {
-    const normalized = `${name || ""}`.trim();
-    if (normalized) {
-      result.push({ kind, name: normalized, member, value });
-    }
-  };
-  currentSourceOptionValues(section_id, "connection_link").forEach(
-    (value, index) => add(
-      "link",
-      (isExistingChildItem(section_id, value, "connection_link") ? uci.get(FORKOP_UCI_PACKAGE, value, "name") : "") || getProxyUrlName(value) || `Node #${index + 1}`
-    )
-  );
-  currentSourceOptionValues(section_id, "interfaces").forEach(
-    (itemId) => {
-      const interfaceName = childItemInputValue(
-        section_id,
-        itemId,
-        "section_interface",
-        "name"
-      ).trim();
-      const option2 = outboundNameSourceOptions.get("interfaces");
-      const staged = childPendingSettingsStore(option2, section_id)[interfaceName];
-      add(
-        "interface",
-        staged?.display_name || (isExistingChildItem(section_id, itemId, "section_interface") ? uci.get(FORKOP_UCI_PACKAGE, itemId, "display_name") : "") || interfaceName,
-        true,
-        interfaceName
-      );
-    }
-  );
-  currentSourceOptionValues(section_id, "tunnels").forEach(
-    (value) => add("tunnel", tunnelDisplayName(section_id, `${value ?? ""}`))
-  );
-  currentSourceOptionValues(section_id, "outbound_jsons").forEach(
-    (value, index) => {
-      const outbound = parseOutboundJsonObject(value);
-      const type = `${outbound?.type || ""}`.trim().toLowerCase();
-      add(
-        "json",
-        outboundJsonDisplayTag(value) || `JSON outbound #${index + 1}`,
-        !GROUP_OUTBOUND_TYPES.includes(type)
-      );
-    }
-  );
-  currentGroupNames(section_id, "urltest", "urltest").forEach(
-    (name) => add("urltest", name, false)
-  );
-  currentGroupNames(section_id, "fallback_group", "fallback_group").forEach(
-    (name) => add("fallback", name, false)
-  );
-  return result;
-}
-function nextSectionChildName(section_id, prefix) {
-  return nextNumberedName(
-    prefix,
-    sectionChildNames(section_id).map((child) => child.name)
-  );
-}
-function currentDraftOutboundNames(section_id) {
-  return sectionChildNames(section_id).filter((child) => child.member).map((child) => child.name);
-}
-function validateSectionChildName(section_id, kind, value, own) {
-  const name = `${value || ""}`.trim();
-  if (name.includes("/")) {
-    return message.slashInName();
-  }
-  return sectionChildNames(section_id).some(
-    (child) => child.name === name && (child.kind !== kind || own !== void 0 && child.value !== own)
-  ) ? message.nameTaken() : true;
-}
-function validateSectionChildListName(section_id, kind, widget, itemNode, value) {
-  const unique = validateUniqueDynamicListItemName(widget, itemNode, value);
-  return unique === true ? validateSectionChildName(section_id, kind, value) : unique;
-}
-function currentUrlTestNameChoices(section_id) {
-  return Array.from(
-    new Set(currentGroupNames(section_id, "urltest", "urltest"))
-  ).map((name) => ({ value: name, label: name }));
-}
-function addUrlTestMemberOption(itemSection, parentSectionForItem, modes) {
-  const option2 = itemSection.option(
-    form.DynamicList,
-    "include_groups",
-    _("Add URLTest"),
-    _("The group joins as the single node it has selected")
-  );
-  modes.map((mode) => mode.value).filter((mode) => mode !== "direct").forEach((mode) => option2.depends("server_filter_mode", mode));
-  option2.rmempty = true;
-  option2.placeholder = _("-- Select --");
-  option2.load = function(itemId) {
-    const values = normalizeOptionValues(
-      optionMapValue(this, itemId, "include_groups")
-    );
-    refreshOptionChoices(
-      this,
-      currentUrlTestNameChoices(parentSectionForItem(itemId))
-    );
-    return values;
-  };
-  configureLiveDynamicListChoices(
-    option2,
-    (itemId) => currentUrlTestNameChoices(parentSectionForItem(itemId)),
-    parentSectionForItem
-  );
-  return option2;
-}
-function refreshLiveChoiceWidgets(section_id) {
-  const refreshers = liveChoiceRefreshers.get(section_id);
-  if (!refreshers) {
-    return;
-  }
-  refreshers.forEach((refresh) => {
-    if (refresh() === false) {
-      refreshers.delete(refresh);
-    }
-  });
-  if (refreshers.size === 0) {
-    liveChoiceRefreshers.delete(section_id);
-  }
-}
-function refreshAllLiveChoiceWidgets() {
-  Array.from(liveChoiceRefreshers.keys()).forEach(refreshLiveChoiceWidgets);
-}
-
-// src/forkop/tabs/sections/outboundJson.ts
-function parseOutboundJsonObject(value) {
-  try {
-    const parsed = JSON.parse(`${value || ""}`);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
-  } catch (_error) {
-    return null;
-  }
-}
-function outboundJsonDisplayTag(value) {
-  const parsed = parseOutboundJsonObject(value);
-  const tag = parsed && typeof parsed.tag === "string" ? parsed.tag.trim() : "";
-  return tag || "";
-}
-function outboundJsonListItemLabel(value) {
-  return textE(
-    "span",
-    { class: "fkp-dynlist-label" },
-    outboundJsonDisplayTag(value) || _("JSON outbound")
-  );
-}
-var JSON_OUTBOUND_PLACEHOLDER = [
-  "{",
-  '  "type": "socks",',
-  '  "tag": "my-outbound",',
-  '  "server": "127.0.0.1",',
-  '  "server_port": 1080',
-  "}"
-].join("\n");
-function showOutboundJsonSettingsModal(section_id, itemValue, _option, widget, itemNode, context = {}) {
-  const data = {
-    settings: {
-      outbound_json: `${itemValue || ""}`
-    }
-  };
-  const map = new form.JSONMap(data);
-  const itemSection = map.section(form.NamedSection, "settings");
-  itemSection.anonymous = true;
-  itemSection.addremove = false;
-  const jsonOption = itemSection.option(
-    form.TextValue,
-    "outbound_json",
-    _("JSON outbound")
-  );
-  jsonOption.placeholder = JSON_OUTBOUND_PLACEHOLDER;
-  jsonOption.rows = 12;
-  jsonOption.wrap = "soft";
-  jsonOption.textarea = true;
-  jsonOption.modalonly = true;
-  jsonOption.validate = function(_itemId, value) {
-    const usedTags = widget && widget.node ? Array.from(widget.node.querySelectorAll(".item")).filter((item) => item !== itemNode).map(
-      (item) => outboundJsonDisplayTag(dynamicListItemCurrentValue(item, ""))
-    ).filter(Boolean) : [];
-    const validation = validateOutboundJson(`${value || ""}`, usedTags);
-    return validation === true ? validateSectionChildName(
-      section_id,
-      "json",
-      outboundJsonDisplayTag(value)
-    ) : validation;
-  };
-  configureTextareaOption(jsonOption);
-  const tag = context.adding ? "" : outboundJsonDisplayTag(itemValue);
-  return renderStackedJsonSettingsModal(
-    tag ? _("JSON outbound: %s").format(tag) : _("JSON outbound"),
-    map,
-    (settings) => {
-      const value = `${settings.outbound_json || ""}`.trim();
-      if (context.adding) {
-        addDynamicListItem(widget, value);
-        return;
-      }
-      setDynamicListItemValue(itemNode, value);
-      updateDynamicListItemLabel(itemNode, outboundJsonDisplayTag(value));
-      if (widget && widget.node) {
-        widget.dispatchCbiDynlistChange(widget.node, value);
-      }
-    },
-    { singleField: true }
-  );
-}
-function validateOutboundJsonItemsBeforeSave(_section_id, values) {
-  const items = Array.isArray(values) ? values : values ? [values] : [];
-  const tags = [];
-  for (const value of items) {
-    const validation = validateOutboundJson(`${value || ""}`, tags);
-    if (validation !== true) {
-      return message.item(outboundJsonDisplayTag(value), validation);
-    }
-    const tag = outboundJsonDisplayTag(value);
-    tags.push(tag);
-  }
-  return true;
-}
-
-// src/forkop/tabs/sections/coreSupport.ts
-var CONNECTION_URI_TYPES = [
-  ["vless", "vless"],
-  ["vmess", "vmess"],
-  ["shadowsocks", "shadowsocks"],
-  ["trojan", "trojan"],
-  ["socks", "socks"],
-  ["http", "http"],
-  ["tuic", "tuic"],
-  ["hysteria", "hysteria2"],
-  ["naiveproxy", "naive"],
-  ["mieru", "mieru"],
-  ["anytls", "anytls"],
-  ["trusttunnel", "trusttunnel"]
-];
-function connectionUriDescription() {
-  return _("Supported URIs: %s").format(
-    CONNECTION_URI_TYPES.filter(
-      ([, type]) => coreSupportsType(type, ["outbound"])
-    ).map(([name]) => name).join(", ")
-  );
-}
-function validateConnectionUriCore(link) {
-  return validateCoreFeature(
-    linkCoreFeatures(link).find((feature) => !coreHas(feature)) || ""
-  );
-}
-function tunnelKindCoreFeature(kind) {
-  return kind === "json" ? "" : coreFeatureOfType(kind, ["endpoint"]);
-}
-function tunnelKindAvailable(kind) {
-  if (kind === "json") {
-    return coreHasAnyEndpoint();
-  }
-  const feature = tunnelKindCoreFeature(kind);
-  return !feature || coreHas(feature);
-}
-function tunnelCoreFeature(kind, endpointJson) {
-  if (kind !== "json") {
-    return tunnelKindCoreFeature(kind);
-  }
-  const type = parseOutboundJsonObject(endpointJson)?.type;
-  return typeof type === "string" ? coreFeatureOfType(type.trim().toLowerCase(), ["endpoint"]) : "";
-}
-function sectionMissingCoreFeatures(sectionId) {
-  const missing = /* @__PURE__ */ new Set();
-  (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).filter((tunnel) => tunnel.section === sectionId).forEach((tunnel) => {
-    const feature = tunnelCoreFeature(
-      `${tunnel.kind || "wireguard"}`.toLowerCase(),
-      tunnel.endpoint_json
-    );
-    if (feature && !coreHas(feature)) {
-      missing.add(feature);
-    }
-  });
-  (uci.sections(FORKOP_UCI_PACKAGE, "connection_link") || []).filter((link) => link.section === sectionId).forEach(
-    (link) => linkCoreFeatures(`${link.uri || ""}`).filter((feature) => !coreHas(feature)).forEach((feature) => missing.add(feature))
-  );
-  return [...missing];
-}
-function coreFilterTypeChoices(choices, selected) {
-  return choices.filter(
-    (choice) => coreSupportsType(choice.value) || selected.includes(choice.value)
-  ).map(
-    (choice) => coreSupportsType(choice.value) ? choice : {
-      value: choice.value,
-      label: `${choice.label} (${missingCoreFeatureNote(coreFeatureOfType(choice.value))})`
-    }
-  );
-}
-
 // src/forkop/tabs/sections/actions.ts
 function getRuleConfiguredAction(section_id) {
   const action = uci.get(FORKOP_UCI_PACKAGE, section_id, "action");
@@ -23302,346 +24011,6 @@ function addDestinationField(section2, name, label, placeholder, analyze, descri
   };
   configureTextareaOption(o, analyze);
   return o;
-}
-
-// src/forkop/tabs/sections/providers.ts
-function providerTypeChoices() {
-  return [
-    ["vless", "VLESS"],
-    ["vmess", "VMess"],
-    ["trojan", "Trojan"],
-    ["shadowsocks", "Shadowsocks"],
-    ["hysteria2", "Hysteria2"],
-    ["hysteria", "Hysteria"],
-    ["tuic", "TUIC"],
-    ["anytls", "AnyTLS"],
-    ["naive", "NaiveProxy"],
-    ["mieru", "Mieru"],
-    ["snell", "Snell"],
-    ["shadowtls", "ShadowTLS"],
-    ["trusttunnel", "TrustTunnel"],
-    ["ssh", "SSH"],
-    ["tor", "Tor"],
-    ["socks", "SOCKS"],
-    ["http", "HTTP"]
-  ].map(([value, label]) => ({ value, label }));
-}
-function groupTypeChoices() {
-  return [
-    ...providerTypeChoices(),
-    ...[
-      ["wireguard", "WireGuard"],
-      ["amneziawg", "AmneziaWG"],
-      ["warp", "WARP"],
-      ["tailscale", "Tailscale"],
-      ["openvpn-client", "OpenVPN"],
-      ["openconnect", "OpenConnect"],
-      ["direct", _("Network interface")]
-    ].map(([value, label]) => ({ value, label }))
-  ];
-}
-
-// src/forkop/tabs/sections/serverFilters.ts
-function syncServerFilterFields(sharedFields, sourceMode, itemId) {
-  const sourceFields = sharedFields[sourceMode];
-  if (!sourceFields) {
-    return;
-  }
-  Object.entries(sourceFields).forEach(([storageKey, sourceField]) => {
-    const sourceElement = sourceField.getUIElement(itemId);
-    if (!sourceElement || typeof sourceElement.getValue !== "function") {
-      return;
-    }
-    Object.values(sharedFields).forEach((fields) => {
-      const targetElement = fields[storageKey]?.getUIElement(itemId);
-      if (targetElement && typeof targetElement.setValue === "function") {
-        targetElement.setValue(sourceElement.getValue());
-      }
-    });
-  });
-}
-function sharedServerFilterDescriptions() {
-  return {
-    includeRegexDescription: _(
-      "Servers whose names match the regular expression"
-    ),
-    excludeRegexDescription: _(
-      "Remove servers whose names match the regular expression"
-    ),
-    whitelistExcludeServersDescription: _(
-      "Remove servers from the selection above"
-    )
-  };
-}
-function groupServerFilterDescriptions() {
-  return Object.assign(sharedServerFilterDescriptions(), {
-    includeServersDescription: _("The servers that end up in the group"),
-    blacklistExcludeServersDescription: _(
-      "The servers that do not end up in the group"
-    ),
-    excludeTypesDescription: _(
-      "Servers of these protocols do not end up in the group"
-    )
-  });
-}
-function subscriptionServerFilterDescriptions() {
-  return Object.assign(sharedServerFilterDescriptions(), {
-    includeServersDescription: _("The servers that are imported"),
-    blacklistExcludeServersDescription: _("The servers that are not imported"),
-    excludeTypesDescription: _("Servers of these protocols are not imported")
-  });
-}
-function missingFilterSelectionMessage(modeOption, itemId) {
-  if (modeOption.formvalue(itemId) !== "include") {
-    return null;
-  }
-  return ["include_outbounds", "include_regex", "include_groups"].some(
-    (optionName) => normalizeDynamicListItems(
-      modalOptionFormValue(modeOption.map, itemId, optionName)
-    ).length > 0
-  ) ? null : _("Select a server or set a pattern");
-}
-function addServerFilterOptions(itemSection, parentSectionForItem, options = {}) {
-  const modes = Array.isArray(options.modes) ? options.modes : [];
-  const o = itemSection.option(
-    form.ListValue,
-    "server_filter_mode",
-    options.modeLabel,
-    options.modeDescription
-  );
-  modes.forEach((mode) => o.value(mode.value, mode.label));
-  o.default = options.defaultMode || "all";
-  o.rmempty = false;
-  const modeOption = o;
-  const sharedFields = {};
-  [
-    [
-      "include_outbounds",
-      "include_outbounds",
-      _("Include servers"),
-      options.includeServersDescription,
-      null,
-      ["include"]
-    ],
-    [
-      "include_regex",
-      "include_regex",
-      _("Include by pattern"),
-      options.includeRegexDescription,
-      validateRegex,
-      ["include"]
-    ],
-    [
-      "_blacklist_exclude_outbounds",
-      "exclude_outbounds",
-      _("Exclude servers"),
-      options.blacklistExcludeServersDescription,
-      null,
-      ["exclude"]
-    ],
-    [
-      "_blacklist_exclude_types",
-      "exclude_types",
-      _("Exclude types"),
-      options.excludeTypesDescription,
-      null,
-      ["exclude"]
-    ],
-    [
-      "_blacklist_exclude_regex",
-      "exclude_regex",
-      _("Exclude by pattern"),
-      options.excludeRegexDescription,
-      validateRegex,
-      ["exclude"]
-    ],
-    [
-      "_whitelist_exclude_outbounds",
-      "exclude_outbounds",
-      _("Exclude servers"),
-      options.whitelistExcludeServersDescription,
-      null,
-      ["include"]
-    ],
-    [
-      "_whitelist_exclude_types",
-      "exclude_types",
-      _("Exclude types"),
-      options.excludeTypesDescription,
-      null,
-      ["include"]
-    ],
-    [
-      "_whitelist_exclude_regex",
-      "exclude_regex",
-      _("Exclude by pattern"),
-      options.excludeRegexDescription,
-      validateRegex,
-      ["include"]
-    ]
-  ].forEach(
-    ([key, storageKey, label, description, validator, visibleModes]) => {
-      const isList = storageKey.endsWith("_outbounds") || storageKey === "exclude_types";
-      const field2 = itemSection.option(
-        isList ? form.DynamicList : form.Value,
-        key,
-        label,
-        description
-      );
-      (visibleModes || []).forEach(
-        (mode) => field2.depends("server_filter_mode", mode)
-      );
-      field2.rmempty = true;
-      if (key !== storageKey) {
-        field2.ucioption = storageKey;
-        field2.retain = true;
-        const mode = (visibleModes || [])[0];
-        if (mode) {
-          if (!sharedFields[mode]) {
-            sharedFields[mode] = {};
-          }
-          sharedFields[mode][storageKey] = field2;
-        }
-      }
-      if (storageKey === "exclude_types") {
-        const choices = options.groupContext ? groupTypeChoices() : providerTypeChoices();
-        field2.load = function(itemId) {
-          const values = normalizeOptionValues(
-            optionMapValue(this, itemId, storageKey)
-          );
-          refreshOptionChoices(this, coreFilterTypeChoices(choices, values));
-          return values;
-        };
-        field2.placeholder = _("-- Select --");
-      }
-      if (storageKey.endsWith("_outbounds")) {
-        field2.load = function(itemId) {
-          return normalizeOptionValues(
-            optionMapValue(this, itemId, storageKey)
-          );
-        };
-        field2.placeholder = _("-- Select --");
-        configureLiveDynamicListChoices(
-          field2,
-          (itemId) => typeof options.ownerId === "function" ? currentSubscriptionOutboundNameChoices(
-            parentSectionForItem(itemId),
-            options.ownerId()
-          ) : currentOutboundNameChoices(parentSectionForItem(itemId)),
-          parentSectionForItem
-        );
-      }
-      if (validator) {
-        field2.validate = function(_itemId, value) {
-          return validator(value);
-        };
-      }
-    }
-  );
-  const modeOptionParse = modeOption.parse;
-  modeOption.parse = function(itemId) {
-    const message2 = missingFilterSelectionMessage(this, itemId);
-    if (message2) {
-      return Promise.reject(new TypeError(message2));
-    }
-    return modeOptionParse.call(this, itemId);
-  };
-  let activeMode = optionMapValue(modeOption, "settings", "server_filter_mode") || modeOption.default;
-  modeOption.onchange = function(_event, itemId, value) {
-    syncServerFilterFields(sharedFields, `${activeMode ?? ""}`, itemId);
-    activeMode = value;
-  };
-}
-
-// src/validators/validateSingBoxDuration.ts
-function isSingBoxDuration(value) {
-  return /^(?=.*[1-9])([0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s|m|h|d))+$/.test(value);
-}
-var UNIT_SECONDS = {
-  ns: 1e-9,
-  us: 1e-6,
-  ms: 1e-3,
-  s: 1,
-  m: 60,
-  h: 3600,
-  d: 86400
-};
-function singBoxDurationSeconds(value) {
-  const text8 = `${value ?? ""}`.trim();
-  if (!isSingBoxDuration(text8)) {
-    return null;
-  }
-  return [...text8.matchAll(/([0-9]+(?:\.[0-9]+)?)(ns|us|ms|s|m|h|d)/g)].reduce(
-    (total, [, amount, unit]) => total + Number(amount) * UNIT_SECONDS[unit],
-    0
-  );
-}
-function validateOptionalSingBoxDuration(value) {
-  const normalized = value ? `${value}`.trim() : "";
-  return !normalized || isSingBoxDuration(normalized) ? true : message.duration();
-}
-function validateRequiredSingBoxDuration(value) {
-  const normalized = value ? `${value}`.trim() : "";
-  return normalized ? validateOptionalSingBoxDuration(normalized) : message.required();
-}
-
-// src/forkop/tabs/sections/healthCheck.ts
-function validateExpectedStatus(value) {
-  const normalized = `${value || ""}`.trim();
-  if (!normalized || normalized === "*") {
-    return true;
-  }
-  const parts = normalized.replaceAll(",", "/").split("/");
-  const valid = parts.length <= 28 && parts.every((part2) => {
-    if (!part2.trim()) {
-      return true;
-    }
-    const codes = part2.split("-").map((bound) => bound.trim().replace(/[[\] ]/g, ""));
-    return codes.length <= 2 && codes.every(
-      (code) => /^[0-9]+$/.test(code) && Number(code) >= 100 && Number(code) <= 599
-    ) && (codes.length === 1 || Number(codes[0]) <= Number(codes[1]));
-  });
-  return valid ? true : _("Format: *, 204, 200-299");
-}
-function addExpectedStatusOption(itemSection) {
-  const o = itemSection.option(
-    form.Value,
-    "expected_status",
-    _("Expected status"),
-    _(
-      "HTTP status codes of a successful check. * is any response, or values and ranges: 204/200-299"
-    )
-  );
-  o.default = "*";
-  o.validate = function(_itemId, value) {
-    return validateExpectedStatus(value);
-  };
-}
-function addGroupHealthCheckTailOptions(itemSection, idleTimeoutDefault, intervalOption) {
-  let o = itemSection.option(
-    form.Value,
-    "idle_timeout",
-    _("Idle timeout"),
-    _("How long until health checks stop when the group is unused")
-  );
-  o.default = idleTimeoutDefault;
-  o.validate = function(itemId, value) {
-    const duration = validateRequiredSingBoxDuration(value);
-    if (duration !== true) {
-      return duration;
-    }
-    const interval = singBoxDurationSeconds(
-      currentOptionValue(this, itemId, intervalOption)
-    );
-    return interval != null && interval > singBoxDurationSeconds(value) ? _("Shorter than the check interval") : true;
-  };
-  o = itemSection.option(
-    form.Flag,
-    "interrupt_exist_connections",
-    _("Interrupt connections"),
-    _("Drop every active connection when the selected server changes")
-  );
-  o.default = "0";
-  o.rmempty = false;
 }
 
 // src/forkop/tabs/sections/fallback.ts
@@ -27325,250 +27694,6 @@ function showTunnelSettingsModal(section_id, itemValue, option2, widget, itemNod
       }
     }
   );
-}
-
-// src/forkop/tabs/sections/urltest.ts
-function validateUrlTestTolerance(value) {
-  const normalized = `${value ?? ""}`.trim();
-  if (!normalized) {
-    return message.required();
-  }
-  return /^[0-9]+$/.test(normalized) && Number(normalized) <= 1e4 ? true : message.wholeNumber(0, 1e4);
-}
-function urlTestSettingsKeys() {
-  return [
-    "name",
-    "check_interval",
-    "tolerance",
-    "testing_url",
-    "expected_status",
-    "idle_timeout",
-    "interrupt_exist_connections",
-    "server_filter_mode",
-    "include_outbounds",
-    "include_regex",
-    "exclude_outbounds",
-    "exclude_types",
-    "exclude_regex",
-    "bandwidth_enabled",
-    "bandwidth_url",
-    "bandwidth_interval",
-    "bandwidth_timeout",
-    "bandwidth_sample_mib",
-    "bandwidth_minimum_mbps",
-    "bandwidth_confirmations",
-    "bandwidth_strategy",
-    "bandwidth_speed_tolerance",
-    "bandwidth_adaptive",
-    "bandwidth_selected_interval"
-  ];
-}
-function urlTestChildDefaults() {
-  return {
-    check_interval: "3m",
-    tolerance: "50",
-    testing_url: "https://www.gstatic.com/generate_204",
-    expected_status: "*",
-    idle_timeout: "30m",
-    interrupt_exist_connections: "0",
-    server_filter_mode: "all",
-    bandwidth_enabled: "0",
-    bandwidth_url: "https://proof.ovh.net/files/100Mb.dat",
-    bandwidth_interval: "6h",
-    bandwidth_timeout: "10s",
-    bandwidth_sample_mib: "32",
-    bandwidth_minimum_mbps: "50",
-    bandwidth_confirmations: "2",
-    bandwidth_strategy: "qualify",
-    bandwidth_speed_tolerance: "20",
-    bandwidth_adaptive: "0",
-    bandwidth_selected_interval: "10m"
-  };
-}
-function defaultUrlTestSettings(name) {
-  return { name: `${name || ""}`, ...urlTestChildDefaults() };
-}
-function addUrlTestItemOptions(itemSection, options = {}) {
-  const parentSectionForItem = typeof options.parentSectionId === "function" ? options.parentSectionId : parentSectionIdForItem;
-  let o = itemSection.option(form.Value, "name", _("Group name"));
-  o.load = function(itemId) {
-    return optionMapValue(this, itemId, "name") || "";
-  };
-  o.validate = childItemNameCheck(options);
-  o = itemSection.option(
-    form.DynamicList,
-    "testing_url",
-    _("Check URL"),
-    _("Latency measurement for every server")
-  );
-  o.default = "https://www.gstatic.com/generate_204";
-  o.cfgvalue = function(itemId) {
-    return normalizeDynamicListItems(
-      optionMapValue(this, itemId, "testing_url")
-    );
-  };
-  LATENCY_TEST_URL_OPTIONS.forEach((value) => o.value(value));
-  o.validate = function(_itemId, value) {
-    return validateUrlField(value);
-  };
-  addExpectedStatusOption(itemSection);
-  o = itemSection.option(
-    form.Value,
-    "check_interval",
-    _("Check interval"),
-    _("How often every server of the group is checked")
-  );
-  o.default = "3m";
-  o.validate = function(_itemId, value) {
-    return validateRequiredSingBoxDuration(value);
-  };
-  o = itemSection.option(
-    form.Value,
-    "tolerance",
-    _("Latency difference"),
-    _("Switching threshold in ms at which to move to a faster server")
-  );
-  o.default = "50";
-  o.validate = function(_itemId, value) {
-    return validateUrlTestTolerance(value);
-  };
-  addGroupHealthCheckTailOptions(itemSection, "30m", "check_interval");
-  o = itemSection.option(
-    form.Flag,
-    "bandwidth_enabled",
-    _("Qualify servers by download speed"),
-    _(
-      "Download tests consume traffic. The selection policy controls speed ranking and latency. Results reset when the core restarts."
-    )
-  );
-  o.default = "0";
-  o.rmempty = false;
-  o = itemSection.option(
-    form.ListValue,
-    "bandwidth_strategy",
-    _("Speed selection policy")
-  );
-  o.value("qualify", _("Qualify by speed, choose by latency"));
-  o.value("throughput", _("Rank by speed, use latency for similar speeds"));
-  o.default = "qualify";
-  o.retain = true;
-  o.depends("bandwidth_enabled", "1");
-  o = itemSection.option(
-    form.Flag,
-    "bandwidth_adaptive",
-    _("Adaptive speed checks")
-  );
-  o.default = "0";
-  o.rmempty = false;
-  o.retain = true;
-  o.depends("bandwidth_enabled", "1");
-  o = itemSection.option(form.Value, "bandwidth_url", _("Download URL"));
-  o.default = "https://proof.ovh.net/files/100Mb.dat";
-  o.retain = true;
-  o.depends("bandwidth_enabled", "1");
-  o.validate = function(_itemId, value) {
-    const valid = validateUrlField(value);
-    if (valid !== true) return valid;
-    return !/^https?:\/\/[^/]*@|#/i.test(`${value}`) || _("Use an HTTP(S) URL without credentials or fragment");
-  };
-  for (const [key, label, defaultValue] of [
-    ["bandwidth_interval", _("Speed test interval"), "6h"],
-    ["bandwidth_timeout", _("Speed test timeout"), "10s"],
-    ["bandwidth_selected_interval", _("Selected server test interval"), "10m"]
-  ]) {
-    o = itemSection.option(form.Value, key, label);
-    o.default = defaultValue;
-    o.retain = true;
-    o.depends("bandwidth_enabled", "1");
-    o.validate = function(_itemId, value) {
-      return validateRequiredSingBoxDuration(value);
-    };
-  }
-  for (const [key, label, defaultValue, maximum] of [
-    ["bandwidth_speed_tolerance", _("Similar-speed tolerance (%)"), "20", 100],
-    ["bandwidth_sample_mib", _("Download limit per server (MiB)"), "32", 512],
-    [
-      "bandwidth_minimum_mbps",
-      _("Minimum download speed (Mbps)"),
-      "50",
-      1e5
-    ],
-    [
-      "bandwidth_confirmations",
-      _("Consecutive results before admission or removal"),
-      "2",
-      10
-    ]
-  ]) {
-    o = itemSection.option(form.Value, key, label);
-    o.default = defaultValue;
-    o.retain = true;
-    o.depends("bandwidth_enabled", "1");
-    o.validate = function(_itemId, value) {
-      return /^[0-9]+$/.test(`${value}`) && Number(value) >= 1 && Number(value) <= maximum ? true : message.wholeNumber(1, maximum);
-    };
-  }
-  addServerFilterOptions(itemSection, parentSectionForItem, {
-    groupContext: true,
-    modeLabel: _("Server filter"),
-    modeDescription: _("Which servers end up in the group"),
-    modes: [
-      { value: "all", label: _("All servers") },
-      { value: "exclude", label: _("All except selected") },
-      { value: "include", label: _("Only selected") }
-    ],
-    ...groupServerFilterDescriptions()
-  });
-}
-function showUrlTestSettingsModal(_section_id, itemValue, option2, widget, itemNode, context = {}) {
-  const defaultName = context.adding ? nextSectionChildName(_section_id, "URLTest") : "";
-  return showChildItemSettingsModal(_section_id, itemValue, option2, {
-    typeName: "urltest",
-    valueOption: "name",
-    keys: urlTestSettingsKeys(),
-    itemNode,
-    defaults: () => defaultUrlTestSettings(defaultName),
-    addOptions: addUrlTestItemOptions,
-    validateName: (value) => validateSectionChildListName(
-      _section_id,
-      "urltest",
-      widget,
-      itemNode,
-      value
-    ),
-    title: (name) => {
-      const normalized = `${name || ""}`.trim();
-      return !normalized || /^urltest-[a-z0-9]+-\d+$/.test(normalized) ? _("URLTest settings") : _("URLTest: %s").format(normalized);
-    },
-    afterSave: (itemId, inputValue, settings, existing) => {
-      const displayName = `${settings.name || inputValue || ""}`.trim();
-      if (existing) {
-        updateDynamicListItemLabel(itemNode, displayName);
-        return;
-      }
-      if (context.adding) {
-        addDynamicListItem(widget, displayName, displayName);
-      } else {
-        updateDynamicListItemLabel(itemNode, displayName);
-      }
-    }
-  });
-}
-function validateUrlTestItemsBeforeSave(section_id, values, option2) {
-  const store2 = childPendingSettingsStore(option2, section_id);
-  for (const value of normalizeDynamicListItems(values)) {
-    const itemId = `${value || ""}`;
-    let name = "";
-    if (isExistingChildItem(section_id, itemId, "urltest")) {
-      name = `${uci.get(FORKOP_UCI_PACKAGE, itemId, "name") || ""}`;
-    } else if (store2[itemId]) {
-      name = `${store2[itemId].name || ""}`;
-    }
-    if (!`${name || ""}`.trim()) {
-      return message.item(_("URLTest"), message.fixSettings());
-    }
-  }
-  return true;
 }
 
 // src/forkop/tabs/sections/form.ts

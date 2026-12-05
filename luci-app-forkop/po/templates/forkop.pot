@@ -4106,3 +4106,33 @@ msgstr ""
 
 msgid "Measure download speed through every server in this group using the configured test URL."
 msgstr ""
+
+msgid "Controls which active connections are dropped when the group changes server."
+msgstr ""
+
+msgid "Never"
+msgstr ""
+
+msgid "On failed server"
+msgstr ""
+
+msgid "On failed and slow servers (TCP/QUIC)"
+msgstr ""
+
+msgid "On any switch"
+msgstr ""
+
+msgid "Never: keep all active connections."
+msgstr ""
+
+msgid "On failed server: drop TCP, QUIC, and UDP connections on servers that failed health checks."
+msgstr ""
+
+msgid "On failed and slow servers (TCP/QUIC): drop all connections on failed servers, plus TCP and QUIC on slow servers while keeping non-QUIC UDP calls alive."
+msgstr ""
+
+msgid "On any switch: drop every active group connection on any server change."
+msgstr ""
+
+msgid "0 disables the minimum speed floor in speed-ranking mode. Requires at least 1 in qualify mode."
+msgstr ""

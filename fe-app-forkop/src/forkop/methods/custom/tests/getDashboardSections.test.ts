@@ -588,7 +588,7 @@ describe('getDashboardSections', () => {
         interval: '45s',
         tolerance: 25,
         expectedStatus: '204/200-299',
-        interruptExistConnections: false,
+        interruptExistConnections: 'off',
       },
     });
     expect(result.data[0].code).toBe('Office');
@@ -652,6 +652,44 @@ describe('getDashboardSections', () => {
     });
     const result = await getDashboardSections();
     expect(result.data[0].outbounds[0].urlTestInfo?.url).toEqual(urls);
+  });
+
+  it('normalizes 4-mode and legacy URLTest interrupt settings', async () => {
+    mocks.getConfigSections.mockResolvedValue([
+      section(),
+      ...links([['Node A', 'vless://node@example.com:443#Node A']]),
+      child('urltest', 'u1', {
+        name: 'Degraded',
+        interrupt_exist_connections: 'degraded',
+      }),
+      child('urltest', 'u2', {
+        name: 'LegacyAll',
+        interrupt_exist_connections: '1',
+      }),
+    ]);
+    setClashProxies({
+      Office: proxy('Selector', {
+        name: 'Office',
+        now: 'Office/Degraded',
+        all: ['Office/Degraded', 'Office/LegacyAll'],
+      }),
+      'Office/Degraded': proxy('URLTest', {
+        name: 'Office/Degraded',
+        all: ['Office/Node A'],
+      }),
+      'Office/LegacyAll': proxy('URLTest', {
+        name: 'Office/LegacyAll',
+        all: ['Office/Node A'],
+      }),
+      'Office/Node A': proxy('VLESS'),
+    });
+    const result = await getDashboardSections();
+    expect(
+      result.data[0].outbounds[0].urlTestInfo?.interruptExistConnections,
+    ).toBe('degraded');
+    expect(
+      result.data[0].outbounds[1].urlTestInfo?.interruptExistConnections,
+    ).toBe('all');
   });
 
   it('leaves out a configured group the runtime does not carry', async () => {

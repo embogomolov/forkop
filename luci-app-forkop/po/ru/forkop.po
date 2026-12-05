@@ -2970,7 +2970,7 @@ msgid "Qualify by speed, choose by latency"
 msgstr "Отбор по скорости, выбор по задержке"
 
 msgid "Rank by speed, use latency for similar speeds"
-msgstr "Рейтинг по скорости, при близких значениях — задержка"
+msgstr "Рейтинг по скорости, при близких скоростях выбор по задержке"
 
 msgid "Adaptive speed checks"
 msgstr "Адаптивные проверки скорости"
@@ -2983,3 +2983,33 @@ msgstr "Допуск близких скоростей (%)"
 
 msgid "Measure download speed through every server in this group using the configured test URL."
 msgstr "Измеряет скорость скачивания через каждый сервер этой группы по указанному в настройках адресу проверки."
+
+msgid "Controls which active connections are dropped when the group changes server."
+msgstr "Определяет, какие открытые соединения сбрасываются при смене сервера в группе."
+
+msgid "Never"
+msgstr "Не прерывать"
+
+msgid "On failed server"
+msgstr "Только на упавшем сервере"
+
+msgid "On failed and slow servers (TCP/QUIC)"
+msgstr "На упавшем и медленном (TCP/QUIC)"
+
+msgid "On any switch"
+msgstr "При любой смене сервера"
+
+msgid "Never: keep all active connections."
+msgstr "Не прерывать: сохранять все активные соединения."
+
+msgid "On failed server: drop TCP, QUIC, and UDP connections on servers that failed health checks."
+msgstr "Только на упавшем сервере: закрывать TCP, QUIC и UDP на серверах, не прошедших проверку доступности."
+
+msgid "On failed and slow servers (TCP/QUIC): drop all connections on failed servers, plus TCP and QUIC on slow servers while keeping non-QUIC UDP calls alive."
+msgstr "На упавшем и медленном (TCP/QUIC): закрывать всё на упавших серверах, а на медленных закрывать только TCP и QUIC, оставляя живыми обычные UDP-звонки."
+
+msgid "On any switch: drop every active group connection on any server change."
+msgstr "При любой смене сервера: закрывать все активные соединения группы при любом переключении."
+
+msgid "0 disables the minimum speed floor in speed-ranking mode. Requires at least 1 in qualify mode."
+msgstr "0 отключает минимальный порог в режиме рейтинга по скорости. В режиме отбора по скорости требуется не меньше 1."

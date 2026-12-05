@@ -1089,12 +1089,16 @@ function validate_rule(section, sections, context) {
                 if (interval_seconds < 60 || interval_seconds > 604800 || timeout_seconds < 1 || timeout_seconds > 60)
                     fail_validation("Invalid bandwidth test interval (1m..168h) or timeout (1s..1m) of " + urltest);
                 let child = connections.urltest_child(section, urltest_id);
-                for (let field, range in { bandwidth_sample_mib: [ 1, 512, "32" ], bandwidth_minimum_mbps: [ 1, 100000, "50" ], bandwidth_confirmations: [ 1, 10, "2" ] }) {
+                let min_mbps_range = bandwidth.strategy == "qualify" ? [ 1, 100000, "50" ] : [ 0, 100000, "0" ];
+                for (let field, range in { bandwidth_sample_mib: [ 1, 512, "32" ], bandwidth_minimum_mbps: min_mbps_range, bandwidth_confirmations: [ 1, 10, "2" ] }) {
                     let value = connections.option(child, field, range[2]);
                     if (match(value, /^[0-9]+$/) == null || +value < range[0] || +value > range[1])
                         fail_validation("Invalid '" + field + "' of " + urltest);
                 }
             }
+            let interrupt_mode = trim(connections.option(connections.urltest_child(section, urltest_id), "interrupt_exist_connections", "off"));
+            if (index([ "", "0", "1", "false", "true", "off", "dead", "degraded", "all" ], interrupt_mode) < 0)
+                fail_validation("Invalid 'Interrupt connections' mode of " + urltest);
             if (!expected_status_valid(connections.urltest_expected_status(section, urltest_id)))
                 fail_validation("Invalid 'Expected status' of " + urltest + ". Use *, status codes, or ranges such as 204/200-299");
             let idle_timeout = connections.urltest_idle_timeout(section, urltest_id);
