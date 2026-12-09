@@ -144,8 +144,8 @@ function strip_internal_fields(value) {
     return value;
 }
 
-// Go duration syntax ("3m", "1h30m", "1.5s") as whole seconds, or null.
-function duration_to_seconds(value) {
+// Go duration syntax ("3m", "1h30m", "1.5s") as exact seconds, or null.
+function duration_seconds(value) {
     let rest = as_string(value);
     if (rest == "")
         return null;
@@ -170,7 +170,13 @@ function duration_to_seconds(value) {
         rest = substr(rest, length(matched[0]));
     }
 
-    return total <= 0 ? null : int(total + 0.5);
+    return total <= 0 ? null : total;
+}
+
+// Go duration syntax ("3m", "1h30m", "1.5s") as whole seconds, or null.
+function duration_to_seconds(value) {
+    let total = duration_seconds(value);
+    return total == null ? null : int(total + 0.5);
 }
 
 function parse_number(value) {
@@ -264,6 +270,7 @@ return {
     now_seconds,
     monotonic_ms,
     strip_internal_fields,
+    duration_seconds,
     duration_to_seconds,
     parse_number,
     option,

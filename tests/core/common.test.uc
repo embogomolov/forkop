@@ -16,6 +16,13 @@ t.test("durations follow Go syntax, as sing-box reads them", () => {
     ];
     for (let entry in cases)
         t.eq(common.duration_to_seconds(entry[0]), entry[1], entry[0]);
+
+    let exact_cases = [
+        [ "500ms", 0.5 ], [ "1.5s", 1.5 ], [ "3m", 180.0 ],
+        [ "0s", null ], [ "", null ], [ "bogus", null ]
+    ];
+    for (let entry in exact_cases)
+        t.eq(common.duration_seconds(entry[0]), entry[1], "exact " + entry[0]);
 });
 
 t.test("parse_number reads hex marks and decimals only", () => {

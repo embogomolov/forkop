@@ -580,6 +580,10 @@ function urltest_check_interval(section, value) {
     return option(urltest_child(section, value), "check_interval", "3m");
 }
 
+function urltest_selected_check_interval(section, value) {
+    return trim(option(urltest_child(section, value), "selected_check_interval", ""));
+}
+
 function urltest_tolerance(section, value) {
     return option(urltest_child(section, value), "tolerance", "50");
 }
@@ -793,6 +797,7 @@ return {
     interface_domain_resolver_dns_detour_enabled,
     interface_domain_resolver_dns_detour_section,
     urltest_check_interval,
+    urltest_selected_check_interval,
     urltest_child,
     urltest_tolerance,
     urltest_testing_url,

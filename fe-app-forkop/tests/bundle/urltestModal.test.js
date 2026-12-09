@@ -208,4 +208,101 @@ describe('the URLTest settings modal', () => {
       ).toBe(expectedStored);
     },
   );
+
+  it('keeps selected_check_interval optional on round-trip, writes and clears it, and validates against check_interval', async () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, urltestOption } = openUrlTestModal({
+        check_interval: '3m',
+      });
+
+      const unchanged = await harness.openDialog(
+        urltestOption,
+        'section_probe',
+        'ut_probe',
+      );
+      await unchanged.save();
+      expect(harness.operations).toEqual([]);
+      expect(
+        harness.uci.get('forkop', 'ut_probe', 'selected_check_interval'),
+      ).toBeNull();
+
+      const dialog = await harness.openDialog(
+        urltestOption,
+        'section_probe',
+        'ut_probe',
+      );
+      const checkIntervalOption = optionByName(dialog, 'check_interval');
+      const selectedOption = optionByName(dialog, 'selected_check_interval');
+
+      expect(selectedOption.validate('settings', '')).toBe(true);
+      expect(selectedOption.validate('settings', '   ')).toBe(true);
+      expect(selectedOption.validate('settings', '500ms')).toBe(
+        'Must be at least 1s',
+      );
+      expect(selectedOption.validate('settings', '3m')).toBe(
+        'Must be shorter than the check interval',
+      );
+      expect(selectedOption.validate('settings', '15s')).toBe(true);
+
+      const triggerSpy = vi.spyOn(selectedOption, 'triggerValidation');
+      checkIntervalOption.onchange({}, 'settings');
+      expect(triggerSpy).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      expect(triggerSpy).toHaveBeenCalledWith('settings');
+
+      selectedOption.formvalue = () => '   ';
+      await dialog.save();
+      expect(harness.operations).toEqual([]);
+      expect(
+        harness.uci.get('forkop', 'ut_probe', 'selected_check_interval'),
+      ).toBeNull();
+
+      const withValue = await harness.openDialog(
+        urltestOption,
+        'section_probe',
+        'ut_probe',
+      );
+      optionByName(withValue, 'selected_check_interval').formvalue = () =>
+        ' 15s ';
+      await withValue.save();
+      expect(
+        harness.uci.get('forkop', 'ut_probe', 'selected_check_interval'),
+      ).toBe('15s');
+
+      const clearedWithSpaces = await harness.openDialog(
+        urltestOption,
+        'section_probe',
+        'ut_probe',
+      );
+      optionByName(clearedWithSpaces, 'selected_check_interval').formvalue =
+        () => '   ';
+      await clearedWithSpaces.save();
+      expect(
+        harness.uci.get('forkop', 'ut_probe', 'selected_check_interval'),
+      ).toBeNull();
+
+      const resetValue = await harness.openDialog(
+        urltestOption,
+        'section_probe',
+        'ut_probe',
+      );
+      optionByName(resetValue, 'selected_check_interval').formvalue = () =>
+        '15s';
+      await resetValue.save();
+
+      const cleared = await harness.openDialog(
+        urltestOption,
+        'section_probe',
+        'ut_probe',
+      );
+      optionByName(cleared, 'selected_check_interval').formvalue = () => '';
+      await cleared.save();
+      expect(
+        harness.uci.get('forkop', 'ut_probe', 'selected_check_interval'),
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

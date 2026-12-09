@@ -29,7 +29,11 @@ import {
   validateSectionChildListName,
 } from './outboundNames';
 import { currentOptionValue, optionMapValue } from './subscriptions/model';
-import { validateRequiredSingBoxDuration } from '../../../validators/validateSingBoxDuration';
+import {
+  singBoxDurationSeconds,
+  validateOptionalSingBoxDuration,
+  validateRequiredSingBoxDuration,
+} from '../../../validators/validateSingBoxDuration';
 import type { Forkop } from '../../types';
 
 export function urlTestInterruptModeOptions(): Array<{
@@ -97,6 +101,7 @@ function urlTestSettingsKeys() {
   return [
     'name',
     'check_interval',
+    'selected_check_interval',
     'tolerance',
     'testing_url',
     'expected_status',
@@ -183,16 +188,65 @@ function addUrlTestItemOptions(
 
   addExpectedStatusOption(itemSection);
 
-  o = itemSection.option(
+  const checkIntervalOption = itemSection.option(
     form.Value,
     'check_interval',
     _('Check interval'),
     _('How often every server of the group is checked'),
   );
-  o.default = '3m';
-  o.validate = function (_itemId: string, value: unknown) {
+  checkIntervalOption.default = '3m';
+  checkIntervalOption.validate = function (_itemId: string, value: unknown) {
     return validateRequiredSingBoxDuration(value);
   };
+
+  const selectedCheckIntervalOption = itemSection.option(
+    form.Value,
+    'selected_check_interval',
+    _('Active server check interval'),
+    _(
+      'Optional shorter liveness check for the active server only. Leave empty to disable.',
+    ),
+  );
+  selectedCheckIntervalOption.optional = true;
+  selectedCheckIntervalOption.placeholder = _('Disabled');
+  selectedCheckIntervalOption.write = function (
+    itemId: string,
+    value: unknown,
+  ) {
+    const trimmed = `${value ?? ''}`.trim();
+    if (!trimmed) {
+      return this.remove(itemId);
+    }
+    return form.Value.prototype.write.call(this, itemId, trimmed);
+  };
+  selectedCheckIntervalOption.validate = function (
+    itemId: string,
+    value: unknown,
+  ) {
+    const normalized = `${value ?? ''}`.trim();
+    if (!normalized) {
+      return true;
+    }
+    const duration = validateOptionalSingBoxDuration(normalized);
+    if (duration !== true) {
+      return duration;
+    }
+    const seconds = singBoxDurationSeconds(normalized)!;
+    if (seconds < 1) {
+      return _('Must be at least 1s');
+    }
+    const interval = singBoxDurationSeconds(
+      currentOptionValue(this, itemId, 'check_interval'),
+    );
+    return interval != null && seconds >= interval
+      ? _('Must be shorter than the check interval')
+      : true;
+  };
+  checkIntervalOption.onchange = (_ev: Event, itemId: string) =>
+    window.setTimeout(
+      () => selectedCheckIntervalOption.triggerValidation(itemId || 'settings'),
+      0,
+    );
 
   o = itemSection.option(
     form.Value,

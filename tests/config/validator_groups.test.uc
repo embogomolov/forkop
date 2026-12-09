@@ -449,4 +449,21 @@ t.test("a Fallback group refuses bad timings, statuses and server groups", () =>
     ]), "has more than one server group named 'Servers'");
 });
 
+t.test("URLTest validates optional selected_check_interval against check_interval", () => {
+    let urltest_cfg = (extra) => ({
+        section: [ { ".name": "proxy", label: "Proxy", enabled: "1", action: "connection" } ],
+        connection_link: fixture.links("proxy", [ "socks5://socks.example:1080#Node" ]),
+        urltest: [ { ".name": "fast", section: "proxy", name: "Fast", check_interval: "3m", ...extra } ]
+    });
+    v.accepts(urltest_cfg({}));
+    v.accepts(urltest_cfg({ selected_check_interval: "" }));
+    v.accepts(urltest_cfg({ selected_check_interval: "15s" }));
+    v.accepts(urltest_cfg({ check_interval: "2s", selected_check_interval: "1500ms" }));
+    v.refuses(urltest_cfg({ selected_check_interval: "500ms" }), "Active server check interval must be at least 1s");
+    v.refuses(urltest_cfg({ selected_check_interval: "999ms" }), "Active server check interval must be at least 1s");
+    v.refuses(urltest_cfg({ selected_check_interval: "3m" }), "Active server check interval must be at least 1s and shorter than the check interval");
+    v.refuses(urltest_cfg({ selected_check_interval: "5m" }), "Active server check interval must be at least 1s and shorter than the check interval");
+    v.refuses(urltest_cfg({ selected_check_interval: "later" }), "'Active server check interval' of URLTest 'Fast'");
+});
+
 t.done();

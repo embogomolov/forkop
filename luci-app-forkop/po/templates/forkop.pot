@@ -4136,3 +4136,18 @@ msgstr ""
 
 msgid "0 disables the minimum speed floor in speed-ranking mode. Requires at least 1 in qualify mode."
 msgstr ""
+
+msgid "Active server check interval"
+msgstr ""
+
+msgid "Optional shorter liveness check for the active server only. Leave empty to disable."
+msgstr ""
+
+msgid "Disabled"
+msgstr ""
+
+msgid "Must be at least 1s"
+msgstr ""
+
+msgid "Must be shorter than the check interval"
+msgstr ""

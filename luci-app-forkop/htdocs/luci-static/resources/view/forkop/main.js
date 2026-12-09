@@ -8532,6 +8532,7 @@ function urlTestSettingsKeys() {
   return [
     "name",
     "check_interval",
+    "selected_check_interval",
     "tolerance",
     "testing_url",
     "expected_status",
@@ -8605,16 +8606,55 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     return validateUrlField(value);
   };
   addExpectedStatusOption(itemSection);
-  o = itemSection.option(
+  const checkIntervalOption = itemSection.option(
     form.Value,
     "check_interval",
     _("Check interval"),
     _("How often every server of the group is checked")
   );
-  o.default = "3m";
-  o.validate = function(_itemId, value) {
+  checkIntervalOption.default = "3m";
+  checkIntervalOption.validate = function(_itemId, value) {
     return validateRequiredSingBoxDuration(value);
   };
+  const selectedCheckIntervalOption = itemSection.option(
+    form.Value,
+    "selected_check_interval",
+    _("Active server check interval"),
+    _(
+      "Optional shorter liveness check for the active server only. Leave empty to disable."
+    )
+  );
+  selectedCheckIntervalOption.optional = true;
+  selectedCheckIntervalOption.placeholder = _("Disabled");
+  selectedCheckIntervalOption.write = function(itemId, value) {
+    const trimmed3 = `${value ?? ""}`.trim();
+    if (!trimmed3) {
+      return this.remove(itemId);
+    }
+    return form.Value.prototype.write.call(this, itemId, trimmed3);
+  };
+  selectedCheckIntervalOption.validate = function(itemId, value) {
+    const normalized = `${value ?? ""}`.trim();
+    if (!normalized) {
+      return true;
+    }
+    const duration = validateOptionalSingBoxDuration(normalized);
+    if (duration !== true) {
+      return duration;
+    }
+    const seconds3 = singBoxDurationSeconds(normalized);
+    if (seconds3 < 1) {
+      return _("Must be at least 1s");
+    }
+    const interval = singBoxDurationSeconds(
+      currentOptionValue(this, itemId, "check_interval")
+    );
+    return interval != null && seconds3 >= interval ? _("Must be shorter than the check interval") : true;
+  };
+  checkIntervalOption.onchange = (_ev, itemId) => window.setTimeout(
+    () => selectedCheckIntervalOption.triggerValidation(itemId || "settings"),
+    0
+  );
   o = itemSection.option(
     form.Value,
     "tolerance",
@@ -8912,6 +8952,7 @@ function hydrateConfigSections(configSections) {
         settings[item[".name"]] = {
           display_name: item.name,
           urltest_check_interval: item.check_interval,
+          urltest_selected_check_interval: item.selected_check_interval,
           urltest_tolerance: item.tolerance,
           urltest_testing_url: item.testing_url,
           expected_status: item.expected_status,
@@ -9142,6 +9183,7 @@ function getUrlTestConfigs(section2) {
         "urltest_check_interval",
         URLTEST_DEFAULTS.check_interval
       ),
+      selectedCheckInterval: itemSettingString(settings, "urltest_selected_check_interval").trim() || void 0,
       tolerance: itemSettingNumber(
         settings,
         "urltest_tolerance",
@@ -9290,6 +9332,7 @@ function buildUrlTestInfo({
     url: entry?.value.url || config.testingUrl,
     expectedStatus: config.expectedStatus || "*",
     interval: entry?.value.interval || config.checkInterval,
+    selectedCheckInterval: config.selectedCheckInterval,
     tolerance: config.tolerance,
     idleTimeout: entry?.value.idle_timeout || config.idleTimeout || "30m",
     interruptExistConnections: config.interruptExistConnections,
@@ -16988,6 +17031,12 @@ function renderUrlTestInfoModal(info) {
       value: info.expectedStatus === "*" ? _("Any") : info.expectedStatus
     },
     { label: _("Check interval"), value: info.interval },
+    ...info.selectedCheckInterval ? [
+      {
+        label: _("Active server check interval"),
+        value: info.selectedCheckInterval
+      }
+    ] : [],
     { label: _("Tolerance"), value: info.tolerance },
     { label: _("Idle timeout"), value: info.idleTimeout },
     {

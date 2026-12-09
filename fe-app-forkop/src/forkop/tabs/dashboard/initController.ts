@@ -1079,6 +1079,14 @@ function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
       value: info.expectedStatus === '*' ? _('Any') : info.expectedStatus,
     },
     { label: _('Check interval'), value: info.interval },
+    ...(info.selectedCheckInterval
+      ? [
+          {
+            label: _('Active server check interval'),
+            value: info.selectedCheckInterval,
+          },
+        ]
+      : []),
     { label: _('Tolerance'), value: info.tolerance },
     { label: _('Idle timeout'), value: info.idleTimeout },
     {

@@ -508,6 +508,7 @@ describe('getDashboardSections', () => {
         testing_url: 'https://fast.example/204',
         expected_status: '204/200-299',
         check_interval: '30s',
+        selected_check_interval: ' 15s ',
         tolerance: '25',
       }),
       child('fallback_group', 'rescue', {
@@ -586,6 +587,7 @@ describe('getDashboardSections', () => {
         selectedName: 'Node A',
         url: 'https://runtime.example/204',
         interval: '45s',
+        selectedCheckInterval: '15s',
         tolerance: 25,
         expectedStatus: '204/200-299',
         interruptExistConnections: 'off',
@@ -636,7 +638,11 @@ describe('getDashboardSections', () => {
     mocks.getConfigSections.mockResolvedValue([
       section(),
       ...links([['Node A', 'vless://node@example.com:443#Node A']]),
-      child('urltest', 'fast', { name: 'Fast', testing_url: urls }),
+      child('urltest', 'fast', {
+        name: 'Fast',
+        testing_url: urls,
+        selected_check_interval: '   ',
+      }),
     ]);
     setClashProxies({
       Office: proxy('Selector', {
@@ -652,6 +658,9 @@ describe('getDashboardSections', () => {
     });
     const result = await getDashboardSections();
     expect(result.data[0].outbounds[0].urlTestInfo?.url).toEqual(urls);
+    expect(
+      result.data[0].outbounds[0].urlTestInfo?.selectedCheckInterval,
+    ).toBeUndefined();
   });
 
   it('normalizes 4-mode and legacy URLTest interrupt settings', async () => {

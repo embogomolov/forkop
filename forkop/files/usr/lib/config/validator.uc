@@ -1062,6 +1062,13 @@ function validate_rule(section, sections, context) {
             let urltest = "URLTest '" + connections.urltest_display_name(section, urltest_id) + "' in section '" + section_label(section) + "'";
             let check_interval = connections.urltest_check_interval(section, urltest_id);
             validate_required_duration_option(check_interval, "'Check interval' of " + urltest);
+            let selected_check_interval = connections.urltest_selected_check_interval(section, urltest_id);
+            if (selected_check_interval != "") {
+                validate_required_duration_option(selected_check_interval, "'Active server check interval' of " + urltest);
+                let selected_seconds = core_common.duration_seconds(selected_check_interval);
+                if (selected_seconds < 1 || selected_seconds >= core_common.duration_seconds(check_interval))
+                    fail_validation("Active server check interval must be at least 1s and shorter than the check interval of " + urltest);
+            }
             validate_urltest_tolerance_value(connections.urltest_tolerance(section, urltest_id), urltest);
             let urls = connections.urltest_testing_url(section, urltest_id);
             for (let url in type(urls) == "array" ? urls : [ urls ])

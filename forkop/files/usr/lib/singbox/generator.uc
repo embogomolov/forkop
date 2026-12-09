@@ -958,6 +958,10 @@ function build_urltest_outbound(section, item, urltest_candidate_tags, candidate
     if (length(providers) > 0)
         urltest_outbound.providers = providers;
     merge_object(urltest_outbound, urltest_provider_filter(section, urltest_id));
+    let selected_check_interval = connections.urltest_selected_check_interval(section, urltest_id);
+    if (selected_check_interval != "")
+        urltest_outbound.selected_check_interval = selected_check_interval;
+
     let idle_timeout = connections.urltest_idle_timeout(section, urltest_id);
     if (idle_timeout != "")
         urltest_outbound.idle_timeout = idle_timeout;

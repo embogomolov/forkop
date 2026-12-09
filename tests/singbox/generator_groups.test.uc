@@ -198,4 +198,18 @@ t.test("the selector defaults to the Fallback that holds a URLTest, not to the U
     t.eq(q.outbound(build(data), "proxy").default, "proxy/Fast", "a URLTest no Fallback holds stays the default");
 });
 
+t.test("URLTest emits selected_check_interval only when configured", () => {
+    let config = build({
+        settings: { log_level: "warn" },
+        section: [ { ".name": "proxy", enabled: "1", action: "connection" } ],
+        connection_link: fixture.links("proxy", LINKS),
+        urltest: [
+            { ".name": "plain", section: "proxy", name: "Plain", check_interval: "3m" },
+            { ".name": "fast", section: "proxy", name: "Fast", check_interval: "2m", selected_check_interval: " 15s " }
+        ]
+    });
+    t.eq(q.outbound(config, "proxy/Plain").selected_check_interval, null);
+    t.eq(q.outbound(config, "proxy/Fast").selected_check_interval, "15s");
+});
+
 t.done();

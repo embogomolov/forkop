@@ -558,6 +558,18 @@ describe('the group details dialogs', () => {
     })(dialog);
     expect(spans).toHaveLength(1);
     expect(spans[0].attrs.title).toContain('non-QUIC UDP');
+    expect(content).not.toContain('Active server check interval');
+  });
+
+  it('shows active server check interval in URLTest details when configured', async () => {
+    const withSelected = urlTestSection(20);
+    withSelected.outbounds[0].urlTestInfo!.selectedCheckInterval = '15s';
+    await openDashboard([withSelected]);
+    const dialogWithSelected = await openUrlTestDetails();
+    expect(textOf(dialogWithSelected)).toContain(
+      'Active server check interval',
+    );
+    expect(textOf(dialogWithSelected)).toContain('15s');
   });
 
   function fallbackSection(levels: string[]) {
