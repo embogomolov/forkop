@@ -3026,5 +3026,8 @@ msgstr "Выключено"
 msgid "Must be at least 1s"
 msgstr "Должно быть не меньше 1s"
 
+msgid "Must be at most 1m"
+msgstr "Не более 1m"
+
 msgid "Must be shorter than the check interval"
 msgstr "Должно быть меньше интервала проверки"

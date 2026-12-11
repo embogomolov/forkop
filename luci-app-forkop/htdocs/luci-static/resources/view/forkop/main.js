@@ -8532,6 +8532,7 @@ function urlTestSettingsKeys() {
   return [
     "name",
     "check_interval",
+    "check_timeout",
     "selected_check_interval",
     "tolerance",
     "testing_url",
@@ -8615,6 +8616,39 @@ function addUrlTestItemOptions(itemSection, options = {}) {
   checkIntervalOption.default = "3m";
   checkIntervalOption.validate = function(_itemId, value) {
     return validateRequiredSingBoxDuration(value);
+  };
+  const checkTimeoutOption = itemSection.option(
+    form.Value,
+    "check_timeout",
+    _("Check timeout"),
+    _("How long to wait for a server to answer")
+  );
+  checkTimeoutOption.optional = true;
+  checkTimeoutOption.placeholder = "5s";
+  checkTimeoutOption.write = function(itemId, value) {
+    const trimmed3 = `${value ?? ""}`.trim();
+    if (!trimmed3) {
+      return this.remove(itemId);
+    }
+    return form.Value.prototype.write.call(this, itemId, trimmed3);
+  };
+  checkTimeoutOption.validate = function(_itemId, value) {
+    const normalized = `${value ?? ""}`.trim();
+    if (!normalized) {
+      return true;
+    }
+    const duration = validateOptionalSingBoxDuration(normalized);
+    if (duration !== true) {
+      return duration;
+    }
+    const seconds3 = singBoxDurationSeconds(normalized);
+    if (seconds3 < 1) {
+      return _("Must be at least 1s");
+    }
+    if (seconds3 > 60) {
+      return _("Must be at most 1m");
+    }
+    return true;
   };
   const selectedCheckIntervalOption = itemSection.option(
     form.Value,
@@ -8952,6 +8986,7 @@ function hydrateConfigSections(configSections) {
         settings[item[".name"]] = {
           display_name: item.name,
           urltest_check_interval: item.check_interval,
+          urltest_check_timeout: item.check_timeout,
           urltest_selected_check_interval: item.selected_check_interval,
           urltest_tolerance: item.tolerance,
           urltest_testing_url: item.testing_url,
@@ -9183,6 +9218,7 @@ function getUrlTestConfigs(section2) {
         "urltest_check_interval",
         URLTEST_DEFAULTS.check_interval
       ),
+      checkTimeout: itemSettingString(settings, "urltest_check_timeout").trim() || void 0,
       selectedCheckInterval: itemSettingString(settings, "urltest_selected_check_interval").trim() || void 0,
       tolerance: itemSettingNumber(
         settings,
@@ -9332,6 +9368,7 @@ function buildUrlTestInfo({
     url: entry?.value.url || config.testingUrl,
     expectedStatus: config.expectedStatus || "*",
     interval: entry?.value.interval || config.checkInterval,
+    checkTimeout: config.checkTimeout,
     selectedCheckInterval: config.selectedCheckInterval,
     tolerance: config.tolerance,
     idleTimeout: entry?.value.idle_timeout || config.idleTimeout || "30m",
@@ -17031,6 +17068,12 @@ function renderUrlTestInfoModal(info) {
       value: info.expectedStatus === "*" ? _("Any") : info.expectedStatus
     },
     { label: _("Check interval"), value: info.interval },
+    ...info.checkTimeout ? [
+      {
+        label: _("Check timeout"),
+        value: info.checkTimeout
+      }
+    ] : [],
     ...info.selectedCheckInterval ? [
       {
         label: _("Active server check interval"),

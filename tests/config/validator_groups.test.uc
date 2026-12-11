@@ -466,4 +466,23 @@ t.test("URLTest validates optional selected_check_interval against check_interva
     v.refuses(urltest_cfg({ selected_check_interval: "later" }), "'Active server check interval' of URLTest 'Fast'");
 });
 
+t.test("URLTest validates optional check_timeout in 1s..1m", () => {
+    let urltest_cfg = (extra) => ({
+        section: [ { ".name": "proxy", label: "Proxy", enabled: "1", action: "connection" } ],
+        connection_link: fixture.links("proxy", [ "socks5://socks.example:1080#Node" ]),
+        urltest: [ { ".name": "fast", section: "proxy", name: "Fast", check_interval: "3m", ...extra } ]
+    });
+    v.accepts(urltest_cfg({}));
+    v.accepts(urltest_cfg({ check_timeout: "" }));
+    v.accepts(urltest_cfg({ check_timeout: "1s" }));
+    v.accepts(urltest_cfg({ check_timeout: "5s" }));
+    v.accepts(urltest_cfg({ check_timeout: "1m" }));
+    v.accepts(urltest_cfg({ check_timeout: "1500ms" }));
+    v.refuses(urltest_cfg({ check_timeout: "500ms" }), "Check timeout must be between 1s and 1m");
+    v.refuses(urltest_cfg({ check_timeout: "999ms" }), "Check timeout must be between 1s and 1m");
+    v.refuses(urltest_cfg({ check_timeout: "61s" }), "Check timeout must be between 1s and 1m");
+    v.refuses(urltest_cfg({ check_timeout: "60001ms" }), "Check timeout must be between 1s and 1m");
+    v.refuses(urltest_cfg({ check_timeout: "later" }), "'Check timeout' of URLTest 'Fast'");
+});
+
 t.done();

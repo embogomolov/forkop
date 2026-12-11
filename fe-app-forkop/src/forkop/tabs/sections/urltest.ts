@@ -101,6 +101,7 @@ function urlTestSettingsKeys() {
   return [
     'name',
     'check_interval',
+    'check_timeout',
     'selected_check_interval',
     'tolerance',
     'testing_url',
@@ -197,6 +198,40 @@ function addUrlTestItemOptions(
   checkIntervalOption.default = '3m';
   checkIntervalOption.validate = function (_itemId: string, value: unknown) {
     return validateRequiredSingBoxDuration(value);
+  };
+
+  const checkTimeoutOption = itemSection.option(
+    form.Value,
+    'check_timeout',
+    _('Check timeout'),
+    _('How long to wait for a server to answer'),
+  );
+  checkTimeoutOption.optional = true;
+  checkTimeoutOption.placeholder = '5s';
+  checkTimeoutOption.write = function (itemId: string, value: unknown) {
+    const trimmed = `${value ?? ''}`.trim();
+    if (!trimmed) {
+      return this.remove(itemId);
+    }
+    return form.Value.prototype.write.call(this, itemId, trimmed);
+  };
+  checkTimeoutOption.validate = function (_itemId: string, value: unknown) {
+    const normalized = `${value ?? ''}`.trim();
+    if (!normalized) {
+      return true;
+    }
+    const duration = validateOptionalSingBoxDuration(normalized);
+    if (duration !== true) {
+      return duration;
+    }
+    const seconds = singBoxDurationSeconds(normalized)!;
+    if (seconds < 1) {
+      return _('Must be at least 1s');
+    }
+    if (seconds > 60) {
+      return _('Must be at most 1m');
+    }
+    return true;
   };
 
   const selectedCheckIntervalOption = itemSection.option(

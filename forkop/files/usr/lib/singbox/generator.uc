@@ -962,6 +962,10 @@ function build_urltest_outbound(section, item, urltest_candidate_tags, candidate
     if (selected_check_interval != "")
         urltest_outbound.selected_check_interval = selected_check_interval;
 
+    let check_timeout = connections.urltest_check_timeout(section, urltest_id);
+    if (check_timeout != "")
+        urltest_outbound.timeout = check_timeout;
+
     let idle_timeout = connections.urltest_idle_timeout(section, urltest_id);
     if (idle_timeout != "")
         urltest_outbound.idle_timeout = idle_timeout;

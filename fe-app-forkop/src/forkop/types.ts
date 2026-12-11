@@ -176,6 +176,7 @@ export namespace Forkop {
     url?: string | string[];
     expectedStatus?: string;
     interval?: string;
+    checkTimeout?: string;
     selectedCheckInterval?: string;
     tolerance?: string | number;
     idleTimeout?: string;
@@ -311,6 +312,7 @@ export namespace Forkop {
     name?: string;
     display_name?: string;
     check_interval?: string;
+    check_timeout?: string;
     selected_check_interval?: string;
     tolerance?: string;
     testing_url?: string | string[];

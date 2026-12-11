@@ -37,6 +37,7 @@ type UrlTestConfig = {
   testingUrl?: string | string[];
   expectedStatus?: string;
   checkInterval?: string;
+  checkTimeout?: string;
   selectedCheckInterval?: string;
   tolerance?: number;
   idleTimeout?: string;
@@ -193,6 +194,7 @@ function hydrateConfigSections(configSections: Forkop.ConfigSection[]) {
         settings[item['.name']] = {
           display_name: item.name,
           urltest_check_interval: item.check_interval,
+          urltest_check_timeout: item.check_timeout,
           urltest_selected_check_interval: item.selected_check_interval,
           urltest_tolerance: item.tolerance,
           urltest_testing_url: item.testing_url,
@@ -527,6 +529,9 @@ function getUrlTestConfigs(section: Forkop.ConfigSection): UrlTestConfig[] {
         'urltest_check_interval',
         URLTEST_DEFAULTS.check_interval,
       ),
+      checkTimeout:
+        itemSettingString(settings, 'urltest_check_timeout').trim() ||
+        undefined,
       selectedCheckInterval:
         itemSettingString(settings, 'urltest_selected_check_interval').trim() ||
         undefined,
@@ -721,6 +726,7 @@ function buildUrlTestInfo({
     url: entry?.value.url || config.testingUrl,
     expectedStatus: config.expectedStatus || '*',
     interval: entry?.value.interval || config.checkInterval,
+    checkTimeout: config.checkTimeout,
     selectedCheckInterval: config.selectedCheckInterval,
     tolerance: config.tolerance,
     idleTimeout: entry?.value.idle_timeout || config.idleTimeout || '30m',

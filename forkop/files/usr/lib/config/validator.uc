@@ -1062,6 +1062,13 @@ function validate_rule(section, sections, context) {
             let urltest = "URLTest '" + connections.urltest_display_name(section, urltest_id) + "' in section '" + section_label(section) + "'";
             let check_interval = connections.urltest_check_interval(section, urltest_id);
             validate_required_duration_option(check_interval, "'Check interval' of " + urltest);
+            let check_timeout = connections.urltest_check_timeout(section, urltest_id);
+            if (check_timeout != "") {
+                validate_required_duration_option(check_timeout, "'Check timeout' of " + urltest);
+                let check_timeout_seconds = core_common.duration_seconds(check_timeout);
+                if (check_timeout_seconds < 1 || check_timeout_seconds > 60)
+                    fail_validation("Check timeout must be between 1s and 1m of " + urltest);
+            }
             let selected_check_interval = connections.urltest_selected_check_interval(section, urltest_id);
             if (selected_check_interval != "") {
                 validate_required_duration_option(selected_check_interval, "'Active server check interval' of " + urltest);

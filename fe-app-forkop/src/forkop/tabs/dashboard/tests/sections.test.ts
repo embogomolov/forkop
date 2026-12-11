@@ -558,7 +558,17 @@ describe('the group details dialogs', () => {
     })(dialog);
     expect(spans).toHaveLength(1);
     expect(spans[0].attrs.title).toContain('non-QUIC UDP');
+    expect(content).not.toContain('Check timeout');
     expect(content).not.toContain('Active server check interval');
+  });
+
+  it('shows check timeout in URLTest details when configured', async () => {
+    const withTimeout = urlTestSection(20);
+    withTimeout.outbounds[0].urlTestInfo!.checkTimeout = '8s';
+    await openDashboard([withTimeout]);
+    const dialogWithTimeout = await openUrlTestDetails();
+    expect(textOf(dialogWithTimeout)).toContain('Check timeout');
+    expect(textOf(dialogWithTimeout)).toContain('8s');
   });
 
   it('shows active server check interval in URLTest details when configured', async () => {

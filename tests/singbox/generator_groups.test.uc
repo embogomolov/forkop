@@ -212,4 +212,18 @@ t.test("URLTest emits selected_check_interval only when configured", () => {
     t.eq(q.outbound(config, "proxy/Fast").selected_check_interval, "15s");
 });
 
+t.test("URLTest emits timeout only when check_timeout is configured", () => {
+    let config = build({
+        settings: { log_level: "warn" },
+        section: [ { ".name": "proxy", enabled: "1", action: "connection" } ],
+        connection_link: fixture.links("proxy", LINKS),
+        urltest: [
+            { ".name": "plain", section: "proxy", name: "Plain", check_interval: "3m" },
+            { ".name": "fast", section: "proxy", name: "Fast", check_interval: "2m", check_timeout: " 5s " }
+        ]
+    });
+    t.eq(q.outbound(config, "proxy/Plain").timeout, null);
+    t.eq(q.outbound(config, "proxy/Fast").timeout, "5s");
+});
+
 t.done();

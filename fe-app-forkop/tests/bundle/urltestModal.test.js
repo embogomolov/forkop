@@ -305,4 +305,64 @@ describe('the URLTest settings modal', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps check_timeout optional on round-trip, writes and clears it, and validates 1s..1m', async () => {
+    const { harness, urltestOption } = openUrlTestModal({
+      check_interval: '3m',
+    });
+
+    const unchanged = await harness.openDialog(
+      urltestOption,
+      'section_probe',
+      'ut_probe',
+    );
+    await unchanged.save();
+    expect(harness.operations).toEqual([]);
+    expect(harness.uci.get('forkop', 'ut_probe', 'check_timeout')).toBeNull();
+
+    const dialog = await harness.openDialog(
+      urltestOption,
+      'section_probe',
+      'ut_probe',
+    );
+    const timeoutOption = optionByName(dialog, 'check_timeout');
+    expect(timeoutOption.placeholder).toBe('5s');
+    expect(timeoutOption.validate('settings', '')).toBe(true);
+    expect(timeoutOption.validate('settings', '   ')).toBe(true);
+    expect(timeoutOption.validate('settings', '500ms')).toBe(
+      'Must be at least 1s',
+    );
+    expect(timeoutOption.validate('settings', '61s')).toBe(
+      'Must be at most 1m',
+    );
+    expect(timeoutOption.validate('settings', '60001ms')).toBe(
+      'Must be at most 1m',
+    );
+    expect(timeoutOption.validate('settings', '1s')).toBe(true);
+    expect(timeoutOption.validate('settings', '5s')).toBe(true);
+    expect(timeoutOption.validate('settings', '1m')).toBe(true);
+
+    timeoutOption.formvalue = () => '   ';
+    await dialog.save();
+    expect(harness.operations).toEqual([]);
+    expect(harness.uci.get('forkop', 'ut_probe', 'check_timeout')).toBeNull();
+
+    const withValue = await harness.openDialog(
+      urltestOption,
+      'section_probe',
+      'ut_probe',
+    );
+    optionByName(withValue, 'check_timeout').formvalue = () => ' 5s ';
+    await withValue.save();
+    expect(harness.uci.get('forkop', 'ut_probe', 'check_timeout')).toBe('5s');
+
+    const cleared = await harness.openDialog(
+      urltestOption,
+      'section_probe',
+      'ut_probe',
+    );
+    optionByName(cleared, 'check_timeout').formvalue = () => '';
+    await cleared.save();
+    expect(harness.uci.get('forkop', 'ut_probe', 'check_timeout')).toBeNull();
+  });
 });

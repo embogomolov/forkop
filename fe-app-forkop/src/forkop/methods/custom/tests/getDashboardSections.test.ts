@@ -641,17 +641,27 @@ describe('getDashboardSections', () => {
       child('urltest', 'fast', {
         name: 'Fast',
         testing_url: urls,
+        check_timeout: '   ',
         selected_check_interval: '   ',
+      }),
+      child('urltest', 'timed', {
+        name: 'Timed',
+        testing_url: urls,
+        check_timeout: ' 8s ',
       }),
     ]);
     setClashProxies({
       Office: proxy('Selector', {
         name: 'Office',
         now: 'Office/Fast',
-        all: ['Office/Fast'],
+        all: ['Office/Fast', 'Office/Timed'],
       }),
       'Office/Fast': proxy('URLTest', {
         name: 'Office/Fast',
+        all: ['Office/Node A'],
+      }),
+      'Office/Timed': proxy('URLTest', {
+        name: 'Office/Timed',
         all: ['Office/Node A'],
       }),
       'Office/Node A': proxy('VLESS'),
@@ -659,8 +669,12 @@ describe('getDashboardSections', () => {
     const result = await getDashboardSections();
     expect(result.data[0].outbounds[0].urlTestInfo?.url).toEqual(urls);
     expect(
+      result.data[0].outbounds[0].urlTestInfo?.checkTimeout,
+    ).toBeUndefined();
+    expect(
       result.data[0].outbounds[0].urlTestInfo?.selectedCheckInterval,
     ).toBeUndefined();
+    expect(result.data[0].outbounds[1].urlTestInfo?.checkTimeout).toBe('8s');
   });
 
   it('normalizes 4-mode and legacy URLTest interrupt settings', async () => {

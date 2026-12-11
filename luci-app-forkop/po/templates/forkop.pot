@@ -4149,5 +4149,8 @@ msgstr ""
 msgid "Must be at least 1s"
 msgstr ""
 
+msgid "Must be at most 1m"
+msgstr ""
+
 msgid "Must be shorter than the check interval"
 msgstr ""
